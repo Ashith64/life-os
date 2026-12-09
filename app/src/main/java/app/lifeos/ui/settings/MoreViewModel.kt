@@ -2,6 +2,7 @@ package app.lifeos.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.lifeos.core.model.EventStreams
 import app.lifeos.core.prefs.ThemeMode
 import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.core.prefs.UserPreferencesRepository
@@ -68,6 +69,19 @@ class MoreViewModel @Inject constructor(
                 middayHour = current.sleepMiddayHour,
                 middayMinute = current.sleepMiddayMinute
             )
+        }
+    }
+
+    fun setStreamEnabled(stream: String, enabled: Boolean) {
+        viewModelScope.launch {
+            when (stream) {
+                EventStreams.SCREEN -> preferencesRepository.setScreenEnabled(enabled)
+                EventStreams.APP_SESSION -> preferencesRepository.setAppSessionEnabled(enabled)
+                EventStreams.WEB -> preferencesRepository.setWebEnabled(enabled)
+                EventStreams.SLEEP_API -> preferencesRepository.setSleepEnabled(enabled)
+                EventStreams.NOTIF_COUNT -> preferencesRepository.setNotifCountEnabled(enabled)
+                EventStreams.STEPS -> preferencesRepository.setStepsEnabled(enabled)
+            }
         }
     }
 }

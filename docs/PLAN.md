@@ -56,7 +56,7 @@ Done when: each spike has a written result (`works`, `partly works`, `fails`) in
 ### Phase 6: Dashboard, export and import (Status: Done)
 - Mindful-style Today dashboard (`daily_rollups` only, ~1s cold start), weekly view & trends, Data & Export screen (SAF streaming CSV/JSON/ZIP with optional media, `data_dictionary.md`, checksum manifest), Import/restore + round-trip test, baseline profile & macrobenchmark.
 
-### Phase 7: Websites and extras (Status: In progress)
+### Phase 7: Websites and extras (Status: Done)
 - Browser `AccessibilityService` (`findAccessibilityNodeInfosByViewId` with per-browser config map, debounce/throttle, skip password nodes, `url_unavailable`, best-effort incognito), Websites tab, `NotificationListener` (counts only), daily steps, per-stream on/off switches, rollups & export updates.
 
 ### Phase 8: Encryption, recovery and release hardening (Status: Not started)

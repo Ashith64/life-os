@@ -49,6 +49,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.lifeos.core.model.EventStreams
 import app.lifeos.core.prefs.ThemeMode
 import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.security.BiometricCapability
@@ -77,6 +78,8 @@ import app.lifeos.ui.today.TodayScreen
 import app.lifeos.ui.today.TodayViewModel
 import app.lifeos.ui.trends.WeeklyTrendsScreen
 import app.lifeos.ui.trends.WeeklyTrendsViewModel
+import app.lifeos.ui.websites.WebsitesScreen
+import app.lifeos.ui.websites.WebsitesViewModel
 
 private data class TimePreset(
     val hour: Int,
@@ -93,6 +96,7 @@ fun LifeOsAppShell(
     onToggleAmoledDark: (Boolean) -> Unit,
     onSelectSleepMorningTime: (Int, Int) -> Unit,
     onSelectSleepMiddayTime: (Int, Int) -> Unit,
+    onToggleStream: (String, Boolean) -> Unit = { _, _ -> },
     pendingEditSleepDate: String?,
     onConsumeEditSleepDate: () -> Unit,
     pendingOpenDriveBackup: Boolean = false,
@@ -186,7 +190,8 @@ fun LifeOsAppShell(
                     onToggleTag = todayViewModel::toggleTag,
                     onSubmitCheckIn = todayViewModel::submitCheckIn,
                     onOpenWeeklyTrends = { navController.navigate(NestedRoutes.WEEKLY_TRENDS) },
-                    onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) }
+                    onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
+                    onOpenWebsites = { navController.navigate(NestedRoutes.WEBSITES) }
                 )
             }
             composable(TopLevelTab.SLEEP.route) {
@@ -219,7 +224,8 @@ fun LifeOsAppShell(
                     onSelectDate = screenViewModel::selectDate,
                     onRefreshNow = screenViewModel::refreshNow,
                     onResumeCheck = screenViewModel::onResumeCheck,
-                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
+                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
+                    onOpenWebsites = { navController.navigate(NestedRoutes.WEBSITES) }
                 )
             }
             composable(TopLevelTab.JOURNAL.route) {
@@ -248,6 +254,7 @@ fun LifeOsAppShell(
                     onToggleAmoledDark = onToggleAmoledDark,
                     onSelectSleepMorningTime = onSelectSleepMorningTime,
                     onSelectSleepMiddayTime = onSelectSleepMiddayTime,
+                    onToggleStream = onToggleStream,
                     onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
                     onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
@@ -352,6 +359,17 @@ fun LifeOsAppShell(
                     onBack = { navController.popBackStack() }
                 )
             }
+            composable(NestedRoutes.WEBSITES) {
+                val websitesViewModel: WebsitesViewModel = hiltViewModel()
+                val websitesState by websitesViewModel.uiState.collectAsStateWithLifecycle()
+                WebsitesScreen(
+                    uiState = websitesState,
+                    onSelectDate = websitesViewModel::selectDate,
+                    onResumeCheck = websitesViewModel::onResumeCheck,
+                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
     }
 }
@@ -418,6 +436,7 @@ private fun MoreTabScreen(
     onToggleAmoledDark: (Boolean) -> Unit,
     onSelectSleepMorningTime: (Int, Int) -> Unit,
     onSelectSleepMiddayTime: (Int, Int) -> Unit,
+    onToggleStream: (String, Boolean) -> Unit,
     onOpenTaskTemplates: () -> Unit,
     onOpenJournalQuestions: () -> Unit,
     onOpenDriveBackup: () -> Unit,
@@ -657,6 +676,69 @@ private fun MoreTabScreen(
                 }
             }
 
+            item(key = "section_data_streams") {
+                Text(
+                    text = "DATA STREAMS",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp, start = 4.dp)
+                )
+            }
+            item(key = "stream_screen") {
+                StreamToggleTile(
+                    title = "Screen events",
+                    subtitle = "Screen on/off intervals and device unlock counts",
+                    checked = preferences.screenEnabled,
+                    shape = LifeOsGroupedShapes.VerticalTop,
+                    onCheckedChange = { onToggleStream(EventStreams.SCREEN, it) }
+                )
+            }
+            item(key = "stream_app_session") {
+                StreamToggleTile(
+                    title = "App sessions",
+                    subtitle = "Foreground app usage durations and session counts",
+                    checked = preferences.appSessionEnabled,
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    onCheckedChange = { onToggleStream(EventStreams.APP_SESSION, it) }
+                )
+            }
+            item(key = "stream_web") {
+                StreamToggleTile(
+                    title = "Websites",
+                    subtitle = "Best-effort Chrome and Samsung Internet domains (skips incognito)",
+                    checked = preferences.webEnabled,
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    onCheckedChange = { onToggleStream(EventStreams.WEB, it) }
+                )
+            }
+            item(key = "stream_sleep") {
+                StreamToggleTile(
+                    title = "Sleep",
+                    subtitle = "Passive Google Sleep API ingestion and morning prompts",
+                    checked = preferences.sleepEnabled,
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    onCheckedChange = { onToggleStream(EventStreams.SLEEP_API, it) }
+                )
+            }
+            item(key = "stream_notif_count") {
+                StreamToggleTile(
+                    title = "Notification counts",
+                    subtitle = "Per-app notification totals only (never reads content)",
+                    checked = preferences.notifCountEnabled,
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    onCheckedChange = { onToggleStream(EventStreams.NOTIF_COUNT, it) }
+                )
+            }
+            item(key = "stream_steps") {
+                StreamToggleTile(
+                    title = "Daily steps",
+                    subtitle = "Hardware step counter deltas synced periodically",
+                    checked = preferences.stepsEnabled,
+                    shape = LifeOsGroupedShapes.VerticalBottom,
+                    onCheckedChange = { onToggleStream(EventStreams.STEPS, it) }
+                )
+            }
+
             item(key = "section_system") {
                 Text(
                     text = "SYSTEM & PRIVACY",
@@ -710,6 +792,52 @@ private fun MoreTabScreen(
                     onClick = onLockNow
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun StreamToggleTile(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    shape: Shape,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                vertical = LifeOsDimens.ListTileVerticalPadding
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange
+            )
         }
     }
 }
