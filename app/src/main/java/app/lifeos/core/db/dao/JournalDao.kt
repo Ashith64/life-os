@@ -43,8 +43,17 @@ interface JournalDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEntry(entry: JournalEntryEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEntries(entries: List<JournalEntryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertEntriesIgnore(entries: List<JournalEntryEntity>)
+
     @Update
     suspend fun updateEntry(entry: JournalEntryEntity)
+
+    @Query("DELETE FROM journal_entries")
+    suspend fun deleteAllEntries()
 
     @Query("SELECT * FROM attachments WHERE entry_id = :entryId ORDER BY id ASC")
     fun observeAttachmentsForEntry(entryId: Long): Flow<List<AttachmentEntity>>
@@ -60,6 +69,9 @@ interface JournalDao {
 
     @Query("DELETE FROM attachments WHERE id = :id")
     suspend fun deleteAttachmentById(id: Long)
+
+    @Query("DELETE FROM attachments")
+    suspend fun deleteAllAttachments()
 
     @Query(
         """

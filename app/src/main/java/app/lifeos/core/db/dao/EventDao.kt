@@ -13,6 +13,12 @@ interface EventDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(events: List<EventEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(events: List<EventEntity>)
+
+    @Query("DELETE FROM events")
+    suspend fun deleteAll()
+
     @Query(
         """
         SELECT * FROM events

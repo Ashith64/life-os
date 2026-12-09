@@ -63,6 +63,15 @@ interface SleepNightDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: SleepNightEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<SleepNightEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(entities: List<SleepNightEntity>)
+
+    @Query("DELETE FROM sleep_nights")
+    suspend fun deleteAll()
+
     @Query(
         """
         DELETE FROM sleep_nights

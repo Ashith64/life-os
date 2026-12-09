@@ -28,6 +28,15 @@ interface DailyRollupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRollup(entity: DailyRollupEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<DailyRollupEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(entities: List<DailyRollupEntity>)
+
+    @Query("DELETE FROM daily_rollups")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM daily_rollups ORDER BY local_date DESC LIMIT 1")
     fun observeLatestRollup(): Flow<DailyRollupEntity?>
 
