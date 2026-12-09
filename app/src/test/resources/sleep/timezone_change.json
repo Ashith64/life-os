@@ -1,0 +1,23 @@
+{
+  "name": "timezone_change",
+  "night_date": "2026-12-09",
+  "zone_id": "Europe/London",
+  "tz_offset_min": 0,
+  "screen_events": [
+    { "ts": "2026-12-09T02:00:00+05:30", "type": "SCREEN_INTERACTIVE", "tz_offset_min": 330 },
+    { "ts": "2026-12-08T23:30:00Z", "type": "SCREEN_NON_INTERACTIVE", "tz_offset_min": 0 },
+    { "ts": "2026-12-09T07:15:00Z", "type": "SCREEN_INTERACTIVE", "tz_offset_min": 0 },
+    { "ts": "2026-12-09T08:00:00Z", "type": "SCREEN_NON_INTERACTIVE", "tz_offset_min": 0 }
+  ],
+  "app_sessions": [],
+  "sleep_api_segments": [],
+  "expect_primary_night": true,
+  "expected_bed": "2026-12-08T23:30:00Z",
+  "expected_wake": "2026-12-09T07:15:00Z",
+  "expected_awakenings": 0,
+  "expected_nap_count": 0,
+  "expect_vetoed_by_power_off": false,
+  "expect_used_sleep_api": false,
+  "min_confidence": 0.65,
+  "max_confidence": 0.80
+}

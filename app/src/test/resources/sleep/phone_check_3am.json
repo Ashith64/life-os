@@ -1,0 +1,31 @@
+{
+  "name": "phone_check_3am",
+  "night_date": "2026-12-09",
+  "zone_id": "Asia/Kolkata",
+  "tz_offset_min": 330,
+  "screen_events": [
+    { "ts": "2026-12-08T21:30:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-08T23:00:00+05:30", "type": "SCREEN_NON_INTERACTIVE" },
+    { "ts": "2026-12-09T03:12:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-09T03:16:00+05:30", "type": "SCREEN_NON_INTERACTIVE" },
+    { "ts": "2026-12-09T07:10:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-09T07:45:00+05:30", "type": "SCREEN_NON_INTERACTIVE" }
+  ],
+  "app_sessions": [
+    {
+      "package_name": "com.example.messages",
+      "start": "2026-12-09T03:12:30+05:30",
+      "end": "2026-12-09T03:15:30+05:30"
+    }
+  ],
+  "sleep_api_segments": [],
+  "expect_primary_night": true,
+  "expected_bed": "2026-12-08T23:00:00+05:30",
+  "expected_wake": "2026-12-09T07:10:00+05:30",
+  "expected_awakenings": 1,
+  "expected_nap_count": 0,
+  "expect_vetoed_by_power_off": false,
+  "expect_used_sleep_api": false,
+  "min_confidence": 0.60,
+  "max_confidence": 0.75
+}

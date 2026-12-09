@@ -1,0 +1,29 @@
+{
+  "name": "late_scrolling",
+  "night_date": "2026-12-09",
+  "zone_id": "Asia/Kolkata",
+  "tz_offset_min": 330,
+  "screen_events": [
+    { "ts": "2026-12-08T22:00:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-09T01:40:00+05:30", "type": "SCREEN_NON_INTERACTIVE" },
+    { "ts": "2026-12-09T08:30:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-09T09:00:00+05:30", "type": "SCREEN_NON_INTERACTIVE" }
+  ],
+  "app_sessions": [
+    {
+      "package_name": "com.example.social",
+      "start": "2026-12-09T00:15:00+05:30",
+      "end": "2026-12-09T01:40:00+05:30"
+    }
+  ],
+  "sleep_api_segments": [],
+  "expect_primary_night": true,
+  "expected_bed": "2026-12-09T01:40:00+05:30",
+  "expected_wake": "2026-12-09T08:30:00+05:30",
+  "expected_awakenings": 0,
+  "expected_nap_count": 0,
+  "expect_vetoed_by_power_off": false,
+  "expect_used_sleep_api": false,
+  "min_confidence": 0.65,
+  "max_confidence": 0.80
+}

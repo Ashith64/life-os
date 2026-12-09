@@ -1,6 +1,6 @@
 # Life OS — Plan & Phase Status
 
-**Current phase:** Phase 3 (Screen time and phone behaviour) — Done; Next up: Phase 4 (Sleep)
+**Current phase:** Phase 4 (Sleep) — In progress
 **Target device:** Samsung Galaxy M35 5G (`minSdk 33`)
 **Stack:** Kotlin, Jetpack Compose (Material 3), Hilt, Room, WorkManager, CameraX, Media3 Transformer, Coil, `kotlinx.serialization`, Drive REST API, Google Identity Services authorization, `androidx.biometric`. Single Gradle module, package `app.lifeos`.
 
@@ -47,7 +47,7 @@ Done when: each spike has a written result (`works`, `partly works`, `fails`) in
 ### Phase 3: Screen time and phone behaviour (Status: Done)
 - 15-min periodic WorkManager collector + catch-up on open (`UsageStatsManager` watermark, open-session persistence, shutdown/startup handling, charging snapshot, heartbeat), usage access flow + real Setup health check, Screen time UI + hidden debug screen, nightly rollup worker, unit tests.
 
-### Phase 4: Sleep (Status: Not started)
+### Phase 4: Sleep (Status: In progress)
 - Pure Kotlin sleep engine (`engine_version`), Sleep API registration & `sleep_api` stream, late segment refinement for unverified nights, replay fixtures & unit tests (`sleep-replay` skill), morning Confirm/Edit notification + midday reminder, Edit screen, calibration from >=5 verified nights, Sleep screen + weekly chart + confidence badges, rollup rebuild.
 
 ### Phase 5: Drive backup (Status: Not started)

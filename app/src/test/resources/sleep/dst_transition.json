@@ -1,0 +1,23 @@
+{
+  "name": "dst_transition",
+  "night_date": "2026-03-08",
+  "zone_id": "America/New_York",
+  "tz_offset_min": -300,
+  "screen_events": [
+    { "ts": "2026-03-07T20:30:00-05:00", "type": "SCREEN_INTERACTIVE", "tz_offset_min": -300 },
+    { "ts": "2026-03-07T23:00:00-05:00", "type": "SCREEN_NON_INTERACTIVE", "tz_offset_min": -300 },
+    { "ts": "2026-03-08T07:30:00-04:00", "type": "SCREEN_INTERACTIVE", "tz_offset_min": -240 },
+    { "ts": "2026-03-08T08:15:00-04:00", "type": "SCREEN_NON_INTERACTIVE", "tz_offset_min": -240 }
+  ],
+  "app_sessions": [],
+  "sleep_api_segments": [],
+  "expect_primary_night": true,
+  "expected_bed": "2026-03-07T23:00:00-05:00",
+  "expected_wake": "2026-03-08T07:30:00-04:00",
+  "expected_awakenings": 0,
+  "expected_nap_count": 0,
+  "expect_vetoed_by_power_off": false,
+  "expect_used_sleep_api": false,
+  "min_confidence": 0.65,
+  "max_confidence": 0.80
+}

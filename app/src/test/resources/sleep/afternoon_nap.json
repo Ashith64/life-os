@@ -1,0 +1,27 @@
+{
+  "name": "afternoon_nap",
+  "night_date": "2026-12-09",
+  "zone_id": "Asia/Kolkata",
+  "tz_offset_min": 330,
+  "screen_events": [
+    { "ts": "2026-12-08T21:00:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-08T23:30:00+05:30", "type": "SCREEN_NON_INTERACTIVE" },
+    { "ts": "2026-12-09T06:45:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-09T14:30:00+05:30", "type": "SCREEN_NON_INTERACTIVE" },
+    { "ts": "2026-12-09T15:45:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-09T17:30:00+05:30", "type": "SCREEN_NON_INTERACTIVE" }
+  ],
+  "app_sessions": [],
+  "sleep_api_segments": [],
+  "expect_primary_night": true,
+  "expected_bed": "2026-12-08T23:30:00+05:30",
+  "expected_wake": "2026-12-09T06:45:00+05:30",
+  "expected_awakenings": 0,
+  "expected_nap_count": 1,
+  "expected_nap_bed": "2026-12-09T14:30:00+05:30",
+  "expected_nap_wake": "2026-12-09T15:45:00+05:30",
+  "expect_vetoed_by_power_off": false,
+  "expect_used_sleep_api": false,
+  "min_confidence": 0.65,
+  "max_confidence": 0.80
+}

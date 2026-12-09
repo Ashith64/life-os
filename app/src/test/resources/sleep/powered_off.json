@@ -1,0 +1,25 @@
+{
+  "name": "powered_off",
+  "night_date": "2026-12-09",
+  "zone_id": "Asia/Kolkata",
+  "tz_offset_min": 330,
+  "screen_events": [
+    { "ts": "2026-12-08T21:00:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-08T22:29:00+05:30", "type": "SCREEN_NON_INTERACTIVE" },
+    { "ts": "2026-12-08T22:30:00+05:30", "type": "DEVICE_SHUTDOWN" },
+    { "ts": "2026-12-09T07:30:00+05:30", "type": "DEVICE_STARTUP" },
+    { "ts": "2026-12-09T07:31:00+05:30", "type": "SCREEN_INTERACTIVE" },
+    { "ts": "2026-12-09T08:00:00+05:30", "type": "SCREEN_NON_INTERACTIVE" }
+  ],
+  "app_sessions": [],
+  "sleep_api_segments": [],
+  "expect_primary_night": false,
+  "expected_bed": null,
+  "expected_wake": null,
+  "expected_awakenings": 0,
+  "expected_nap_count": 0,
+  "expect_vetoed_by_power_off": true,
+  "expect_used_sleep_api": false,
+  "min_confidence": 0.0,
+  "max_confidence": 0.0
+}
