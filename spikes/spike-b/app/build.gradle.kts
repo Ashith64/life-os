@@ -59,6 +59,10 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
+    // Upgrades transitive androidx.fragment:fragment:1.2.5 from play-services-location
+    // to satisfy InvalidFragmentVersionForActivityResult (>= 1.3.0 required by activity-compose)
+    implementation("androidx.fragment:fragment:1.8.5")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
