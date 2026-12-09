@@ -132,6 +132,21 @@ fun SetupHealthScreen(
         }
     }
 
+    val stepsReady = healthStatus.hasStepCounterSensor && healthStatus.hasActivityRecognition
+    val stepsStatusLabel = when {
+        !healthStatus.hasStepCounterSensor -> "UNAVAILABLE"
+        healthStatus.hasActivityRecognition -> "GRANTED"
+        else -> "ACTION NEEDED"
+    }
+    val stepsDescription = when {
+        !healthStatus.hasStepCounterSensor ->
+            "Hardware step counter sensor is not available on this device."
+        healthStatus.hasActivityRecognition ->
+            "Collecting hardware step deltas during periodic usage syncs."
+        else ->
+            "Requires Activity Recognition permission to read the hardware step counter. Tap to grant."
+    }
+
     val checks = listOf(
         HealthCheckItem(
             id = "biometric",
@@ -221,10 +236,47 @@ fun SetupHealthScreen(
         HealthCheckItem(
             id = "accessibility_url",
             title = "Accessibility URL Reader",
-            description = "Best-effort browser URL bar reading for Chrome and Samsung Internet.",
-            statusLabel = "PHASE 7",
-            isReady = false,
-            isStub = true
+            description = if (healthStatus.isAccessibilityServiceEnabled) {
+                "Reading browser domains for Chrome and Samsung Internet (skips incognito & passwords)."
+            } else {
+                "Optional: enable in Accessibility Settings for best-effort Chrome & Samsung Internet domain tracking."
+            },
+            statusLabel = if (healthStatus.isAccessibilityServiceEnabled) "GRANTED" else "ACTION NEEDED",
+            isReady = healthStatus.isAccessibilityServiceEnabled,
+            isStub = false,
+            onClick = { DeviceHealthChecker.openAccessibilitySettings(context) }
+        ),
+        HealthCheckItem(
+            id = "notification_listener",
+            title = "Notification Counter",
+            description = if (healthStatus.isNotificationListenerEnabled) {
+                "Counting posted notifications per app (counts only — never reads notification content)."
+            } else {
+                "Optional: grant Notification Access to record daily notification counts only."
+            },
+            statusLabel = if (healthStatus.isNotificationListenerEnabled) "GRANTED" else "ACTION NEEDED",
+            isReady = healthStatus.isNotificationListenerEnabled,
+            isStub = false,
+            onClick = { DeviceHealthChecker.openNotificationListenerSettings(context) }
+        ),
+        HealthCheckItem(
+            id = "daily_steps_sensor",
+            title = "Daily Steps Sensor",
+            description = stepsDescription,
+            statusLabel = stepsStatusLabel,
+            isReady = stepsReady,
+            isStub = !healthStatus.hasStepCounterSensor,
+            onClick = if (healthStatus.hasStepCounterSensor) {
+                {
+                    if (healthStatus.hasActivityRecognition) {
+                        DeviceHealthChecker.openAppDetailsSettings(context)
+                    } else {
+                        activityRecognitionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                    }
+                }
+            } else {
+                null
+            }
         )
     )
 

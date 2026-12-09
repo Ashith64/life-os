@@ -54,6 +54,17 @@
                 android:resource="@xml/web_accessibility_service_config" />
         </service>
 
+        <!-- Notification counter (Phase 7) — counts only, never reads notification content -->
+        <service
+            android:name=".collectors.notifications.NotificationCountListenerService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Google Sleep API PendingIntent target (explicit intent, internal only) -->
         <receiver
             android:name=".collectors.sleep.SleepApiReceiver"

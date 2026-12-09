@@ -5,20 +5,28 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import app.lifeos.collectors.web.WebAccessibilityService
 
 data class DeviceHealthStatus(
     val hasUsageAccess: Boolean = false,
     val isIgnoringBatteryOptimizations: Boolean = false,
     val hasActivityRecognition: Boolean = false,
-    val hasPostNotifications: Boolean = false
+    val hasPostNotifications: Boolean = false,
+    val isAccessibilityServiceEnabled: Boolean = false,
+    val isNotificationListenerEnabled: Boolean = false,
+    val hasStepCounterSensor: Boolean = false
 )
 
 object DeviceHealthChecker {
@@ -29,7 +37,10 @@ object DeviceHealthChecker {
             hasUsageAccess = hasUsageAccess(appContext),
             isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations(appContext),
             hasActivityRecognition = hasActivityRecognition(appContext),
-            hasPostNotifications = hasPostNotifications(appContext)
+            hasPostNotifications = hasPostNotifications(appContext),
+            isAccessibilityServiceEnabled = isAccessibilityServiceEnabled(appContext),
+            isNotificationListenerEnabled = isNotificationListenerEnabled(appContext),
+            hasStepCounterSensor = hasStepCounterSensor(appContext)
         )
     }
 
@@ -62,6 +73,46 @@ object DeviceHealthChecker {
             context,
             Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        val accessibilityEnabled = runCatching {
+            Settings.Secure.getInt(
+                context.contentResolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                0
+            )
+        }.getOrDefault(0)
+        if (accessibilityEnabled != 1) return false
+
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        if (enabledServices.isBlank()) return false
+
+        val expectedComponent = ComponentName(context, WebAccessibilityService::class.java)
+        val fullName = expectedComponent.flattenToString()
+        val shortName = expectedComponent.flattenToShortString()
+
+        return enabledServices
+            .split(':')
+            .any { entry ->
+                entry.equals(fullName, ignoreCase = true) ||
+                    entry.equals(shortName, ignoreCase = true)
+            }
+    }
+
+    fun isNotificationListenerEnabled(context: Context): Boolean {
+        return NotificationManagerCompat
+            .getEnabledListenerPackages(context)
+            .contains(context.packageName)
+    }
+
+    fun hasStepCounterSensor(context: Context): Boolean {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            ?: return false
+        return sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
     }
 
     fun buildUsageAccessIntent(context: Context): Intent {
@@ -99,6 +150,22 @@ object DeviceHealthChecker {
         val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         val appDetailsFallback = buildAppDetailsIntent(context)
         launchSafely(context, primary, fallback, appDetailsFallback)
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        launchSafely(
+            context,
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            buildAppDetailsIntent(context)
+        )
+    }
+
+    fun openNotificationListenerSettings(context: Context) {
+        launchSafely(
+            context,
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+            buildAppDetailsIntent(context)
+        )
     }
 
     fun openAppDetailsSettings(context: Context) {

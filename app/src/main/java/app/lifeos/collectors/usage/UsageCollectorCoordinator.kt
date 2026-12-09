@@ -2,6 +2,9 @@ package app.lifeos.collectors.usage
 
 import androidx.room.withTransaction
 import app.lifeos.BuildConfig
+import app.lifeos.collectors.steps.StepsCollector
+import app.lifeos.collectors.steps.StepsDeltaCalculator
+import app.lifeos.collectors.steps.StepsPayload
 import app.lifeos.core.db.LifeOsDatabase
 import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.files.DayMirrorRegenerator
@@ -58,6 +61,7 @@ class UsageCollectorCoordinator @Inject constructor(
     private val eventDao: EventDao,
     private val usageStatsReader: UsageStatsReader,
     private val batterySnapshotReader: BatterySnapshotReader,
+    private val stepsCollector: StepsCollector,
     private val collectorStateStore: CollectorStateStore,
     private val preferencesRepository: UserPreferencesRepository,
     private val dailyRollupRepository: DailyRollupRepository,
@@ -122,6 +126,38 @@ class UsageCollectorCoordinator @Inject constructor(
                     appVersion = BuildConfig.VERSION_NAME
                 )
 
+                var nextStepBaseline: Long? = null
+                var stepsEvent: EventEnvelope? = null
+                if (prefs.stepsEnabled && stepsCollector.hasRequiredPermission()) {
+                    val currentStepCounter = stepsCollector.readCurrentCounter()
+                    if (currentStepCounter != null) {
+                        val deltaResult = StepsDeltaCalculator.computeDelta(
+                            currentCounter = currentStepCounter,
+                            lastBaseline = previous.lastStepCounterValue
+                        )
+                        nextStepBaseline = deltaResult.nextBaseline
+                        if (deltaResult.deltaSteps > 0) {
+                            stepsEvent = EventEnvelope(
+                                id = UUID.randomUUID().toString(),
+                                tsUtc = runTs,
+                                tzOffsetMin = runTzOffsetMin,
+                                localDate = runLocalDate,
+                                stream = EventStreams.STEPS,
+                                type = StepsCollector.TYPE_STEPS_DELTA,
+                                payload = json.encodeToJsonElement(
+                                    StepsPayload(
+                                        deltaSteps = deltaResult.deltaSteps,
+                                        sensorTotal = currentStepCounter
+                                    )
+                                ),
+                                source = source,
+                                schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+                                appVersion = BuildConfig.VERSION_NAME
+                            )
+                        }
+                    }
+                }
+
                 val heartbeatEvent = EventEnvelope(
                     id = UUID.randomUUID().toString(),
                     tsUtc = runTs,
@@ -146,6 +182,7 @@ class UsageCollectorCoordinator @Inject constructor(
                     addAll(gatedScreenEvents)
                     addAll(gatedSessionEvents)
                     if (batteryEvent != null) add(batteryEvent)
+                    if (stepsEvent != null) add(stepsEvent)
                     add(heartbeatEvent)
                 }
 
@@ -165,13 +202,15 @@ class UsageCollectorCoordinator @Inject constructor(
                     openSessionState = engineOutput.nextState,
                     heartbeatTs = runTs,
                     runTs = runTs,
-                    source = source
+                    source = source,
+                    lastStepCounterValue = nextStepBaseline
                 )
 
                 val affectedDates = buildSet {
                     gatedScreenEvents.forEach { add(it.localDate) }
                     gatedSessionEvents.forEach { add(it.localDate) }
                     batteryEvent?.let { add(it.localDate) }
+                    stepsEvent?.let { add(it.localDate) }
                     add(heartbeatEvent.localDate)
                 }
 
