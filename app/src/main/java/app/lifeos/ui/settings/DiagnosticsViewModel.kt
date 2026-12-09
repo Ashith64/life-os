@@ -33,7 +33,7 @@ data class DiagnosticsUiState(
     val tableCounts: DatabaseTableCounts = DatabaseTableCounts(),
     val lastHeartbeatStatus: String = "Waiting for first run",
     val lastRollupStatus: String = "Not computed yet",
-    val lastDriveSyncStatus: String = "Not configured yet (Phase 5)"
+    val lastDriveSyncStatus: String = "Not connected"
 )
 
 @HiltViewModel
@@ -78,13 +78,23 @@ class DiagnosticsViewModel @Inject constructor(
             }
         }
 
+        val lastSyncTs = prefs.lastDriveSyncTs
+        val driveSyncText = when {
+            !prefs.lastDriveSyncError.isNullOrBlank() -> "Error: ${prefs.lastDriveSyncError}"
+            prefs.driveConnected && lastSyncTs != null && lastSyncTs > 0L ->
+                "Connected (${formatTimestamp(lastSyncTs)})"
+            prefs.driveConnected -> "Connected (not synced yet)"
+            else -> "Not connected"
+        }
+
         DiagnosticsUiState(
             appVersion = BuildConfig.VERSION_NAME,
             schemaVersion = LifeOsDatabase.SCHEMA_VERSION,
             formattedCutoffHour = prefs.formattedCutoffHour,
             tableCounts = counts,
             lastHeartbeatStatus = heartbeatText,
-            lastRollupStatus = rollupText
+            lastRollupStatus = rollupText,
+            lastDriveSyncStatus = driveSyncText
         )
     }.stateIn(
         scope = viewModelScope,

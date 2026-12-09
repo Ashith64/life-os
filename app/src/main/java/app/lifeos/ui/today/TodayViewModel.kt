@@ -6,6 +6,7 @@ import app.lifeos.core.checkins.CheckInRecord
 import app.lifeos.core.checkins.CheckInRepository
 import app.lifeos.core.db.entity.TaskInstanceEntity
 import app.lifeos.core.files.DayMirrorRegenerator
+import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.tasks.TaskRepository
 import app.lifeos.core.time.DayCutoff
@@ -27,6 +28,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.inject.Inject
 
 data class TodayUiState(
@@ -39,7 +41,9 @@ data class TodayUiState(
     val selectedEnergy: Int? = null,
     val selectedStress: Int? = null,
     val selectedTags: Set<String> = emptySet(),
-    val availableTags: List<String> = DEFAULT_TAGS
+    val availableTags: List<String> = DEFAULT_TAGS,
+    val driveSyncStatusText: String? = null,
+    val driveSyncHasError: Boolean = false
 ) {
     val canSubmitCheckIn: Boolean
         get() = selectedMood != null || selectedEnergy != null || selectedStress != null
@@ -99,8 +103,10 @@ class TodayViewModel @Inject constructor(
                 taskRepository.observeInstancesForDate(today),
                 taskRepository.observeMissedForDate(yesterday),
                 checkInRepository.observeCheckInsForDate(today),
-                checkInDraft
-            ) { todayTasks, missedYesterday, checkIns, draft ->
+                checkInDraft,
+                preferencesRepository.preferences
+            ) { todayTasks, missedYesterday, checkIns, draft, prefs ->
+                val (syncText, hasError) = formatDriveSyncStatus(prefs)
                 TodayUiState(
                     todayDate = today,
                     yesterdayDate = yesterday,
@@ -110,7 +116,9 @@ class TodayViewModel @Inject constructor(
                     selectedMood = draft.mood,
                     selectedEnergy = draft.energy,
                     selectedStress = draft.stress,
-                    selectedTags = draft.tags
+                    selectedTags = draft.tags,
+                    driveSyncStatusText = syncText,
+                    driveSyncHasError = hasError
                 )
             }
         }
@@ -200,5 +208,34 @@ class TodayViewModel @Inject constructor(
             checkInDraft.value = CheckInDraft()
             dayMirrorRegenerator.regenerateDay(localDate)
         }
+    }
+
+    private fun formatDriveSyncStatus(prefs: UserPreferences): Pair<String?, Boolean> {
+        val error = prefs.lastDriveSyncError
+        if (!error.isNullOrBlank()) {
+            return "Drive backup issue: $error" to true
+        }
+        val lastSyncTs = prefs.lastDriveSyncTs
+        return when {
+            prefs.driveConnected && lastSyncTs != null && lastSyncTs > 0L -> {
+                val formatted = Instant.ofEpochMilli(lastSyncTs)
+                    .atZone(ZoneId.systemDefault())
+                    .format(SYNC_TIME_FORMATTER)
+                "Drive backup • $formatted" to false
+            }
+
+            prefs.driveConnected -> {
+                "Drive connected • Waiting for first backup" to false
+            }
+
+            else -> {
+                "Drive backup off" to false
+            }
+        }
+    }
+
+    private companion object {
+        val SYNC_TIME_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("dd MMM, HH:mm", Locale.US)
     }
 }

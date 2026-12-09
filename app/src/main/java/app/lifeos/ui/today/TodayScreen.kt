@@ -17,8 +17,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -41,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lifeos.core.checkins.CheckInRecord
 import app.lifeos.core.db.entity.TaskInstanceEntity
@@ -64,6 +67,7 @@ fun TodayScreen(
     onSelectStress: (Int) -> Unit,
     onToggleTag: (String) -> Unit,
     onSubmitCheckIn: () -> Unit,
+    onOpenDriveBackup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var extraTaskInput by rememberSaveable { mutableStateOf("") }
@@ -156,6 +160,17 @@ fun TodayScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // 1b. Compact Drive Backup status strip
+            if (!uiState.driveSyncStatusText.isNullOrBlank()) {
+                item(key = "drive_sync_status_strip") {
+                    DriveSyncStatusStrip(
+                        statusText = uiState.driveSyncStatusText,
+                        hasError = uiState.driveSyncHasError,
+                        onClick = onOpenDriveBackup
+                    )
                 }
             }
 
@@ -373,6 +388,55 @@ fun TodayScreen(
                     CheckInHistoryRow(record = checkIn, shape = shape)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DriveSyncStatusStrip(
+    statusText: String,
+    hasError: Boolean,
+    onClick: () -> Unit
+) {
+    val containerColor = if (hasError) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val contentColor = if (hasError) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = LifeOsGroupedShapes.VerticalBottom,
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                vertical = 10.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (hasError) Icons.Rounded.WarningAmber else Icons.Rounded.CloudDone,
+                contentDescription = null,
+                tint = contentColor
+            )
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

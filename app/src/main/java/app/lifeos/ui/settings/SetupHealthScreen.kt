@@ -61,6 +61,8 @@ private data class HealthCheckItem(
 @Composable
 fun SetupHealthScreen(
     biometricCapability: BiometricCapability,
+    driveConnected: Boolean,
+    onOpenDriveBackup: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -202,6 +204,19 @@ fun SetupHealthScreen(
                     notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
+        ),
+        HealthCheckItem(
+            id = "drive_backup",
+            title = "Google Drive Backup",
+            description = if (driveConnected) {
+                "Automatic Wi-Fi + charging backup to LifeLog is active. Tap to manage."
+            } else {
+                "Connect Google Drive (drive.file scope) for automatic LifeLog backup. Tap to set up."
+            },
+            statusLabel = if (driveConnected) "CONNECTED" else "NOT CONNECTED",
+            isReady = driveConnected,
+            isStub = false,
+            onClick = onOpenDriveBackup
         ),
         HealthCheckItem(
             id = "accessibility_url",

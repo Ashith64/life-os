@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Lock
@@ -63,6 +64,8 @@ import app.lifeos.ui.settings.UsageDebugScreen
 import app.lifeos.ui.settings.UsageDebugViewModel
 import app.lifeos.ui.sleep.SleepScreen
 import app.lifeos.ui.sleep.SleepViewModel
+import app.lifeos.ui.sync.DriveBackupScreen
+import app.lifeos.ui.sync.DriveBackupViewModel
 import app.lifeos.ui.tasks.TaskTemplatesScreen
 import app.lifeos.ui.tasks.TaskTemplatesViewModel
 import app.lifeos.ui.theme.LifeOsDimens
@@ -165,7 +168,8 @@ fun LifeOsAppShell(
                     onSelectEnergy = todayViewModel::selectEnergy,
                     onSelectStress = todayViewModel::selectStress,
                     onToggleTag = todayViewModel::toggleTag,
-                    onSubmitCheckIn = todayViewModel::submitCheckIn
+                    onSubmitCheckIn = todayViewModel::submitCheckIn,
+                    onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) }
                 )
             }
             composable(TopLevelTab.SLEEP.route) {
@@ -229,6 +233,7 @@ fun LifeOsAppShell(
                     onSelectSleepMiddayTime = onSelectSleepMiddayTime,
                     onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
                     onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
+                    onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
                     onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) },
                     onLockNow = onLockNow
@@ -260,9 +265,26 @@ fun LifeOsAppShell(
                     onBack = { navController.popBackStack() }
                 )
             }
+            composable(NestedRoutes.DRIVE_BACKUP) {
+                val driveViewModel: DriveBackupViewModel = hiltViewModel()
+                val driveState by driveViewModel.uiState.collectAsStateWithLifecycle()
+                DriveBackupScreen(
+                    uiState = driveState,
+                    onConnectDrive = driveViewModel::connectDrive,
+                    onConsentResult = driveViewModel::onConsentResult,
+                    onConsumeConsentIntent = driveViewModel::consumeConsentIntent,
+                    onDisconnectDrive = driveViewModel::disconnectDrive,
+                    onSyncNow = driveViewModel::syncNow,
+                    onRestoreFromDrive = driveViewModel::restoreFromDrive,
+                    onDismissStatusMessage = driveViewModel::clearStatusMessage,
+                    onBack = { navController.popBackStack() }
+                )
+            }
             composable(NestedRoutes.SETUP_HEALTH) {
                 SetupHealthScreen(
                     biometricCapability = biometricCapability,
+                    driveConnected = userPreferences.driveConnected,
+                    onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -352,6 +374,7 @@ private fun MoreTabScreen(
     onSelectSleepMiddayTime: (Int, Int) -> Unit,
     onOpenTaskTemplates: () -> Unit,
     onOpenJournalQuestions: () -> Unit,
+    onOpenDriveBackup: () -> Unit,
     onOpenSetupHealth: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onLockNow: () -> Unit
@@ -367,6 +390,12 @@ private fun MoreTabScreen(
         TimePreset(12, 30, "12:30"),
         TimePreset(13, 30, "13:30")
     )
+
+    val driveSubtitle = when {
+        !preferences.lastDriveSyncError.isNullOrBlank() -> "Needs attention: ${preferences.lastDriveSyncError}"
+        preferences.driveConnected -> "Connected to LifeLog folder (automatic Wi-Fi + charging backup)"
+        else -> "Back up and restore your LifeLog folder on Google Drive"
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -589,12 +618,21 @@ private fun MoreTabScreen(
                     modifier = Modifier.padding(top = 14.dp, bottom = 8.dp, start = 4.dp)
                 )
             }
+            item(key = "tile_drive_backup") {
+                GroupedActionTile(
+                    icon = Icons.Rounded.CloudUpload,
+                    title = "Drive Backup",
+                    subtitle = driveSubtitle,
+                    shape = LifeOsGroupedShapes.VerticalTop,
+                    onClick = onOpenDriveBackup
+                )
+            }
             item(key = "tile_setup_health") {
                 GroupedActionTile(
                     icon = Icons.Rounded.HealthAndSafety,
                     title = "Setup Health Check",
                     subtitle = "Permissions, battery optimization, and lock readiness",
-                    shape = LifeOsGroupedShapes.VerticalTop,
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
                     onClick = onOpenSetupHealth
                 )
             }

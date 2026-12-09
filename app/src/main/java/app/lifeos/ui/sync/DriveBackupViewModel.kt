@@ -1,0 +1,362 @@
+package app.lifeos.ui.sync
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.lifeos.core.db.dao.SyncDao
+import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.sync.DriveAuthManager
+import app.lifeos.sync.DriveAuthState
+import app.lifeos.sync.DriveHttpException
+import app.lifeos.sync.DriveResolutionRequiredException
+import app.lifeos.sync.DriveRestoreCoordinator
+import app.lifeos.sync.DriveRestoreSummary
+import app.lifeos.sync.DriveSyncCoordinator
+import app.lifeos.sync.DriveSyncScheduler
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+
+data class DriveBackupUiState(
+    val driveConnected: Boolean = false,
+    val isBusy: Boolean = false,
+    val statusMessage: String? = null,
+    val lastSyncFormatted: String = "Never",
+    val lastError: String? = null,
+    val pendingUploadsCount: Int = 0,
+    val pendingDeletesCount: Int = 0,
+    val usedBytes: Long = 0L,
+    val limitBytes: Long = DEFAULT_DRIVE_LIMIT_BYTES,
+    val pendingConsentIntent: PendingIntent? = null,
+    val lastRestoreSummary: DriveRestoreSummary? = null
+) {
+    val storageUsageFraction: Float
+        get() = if (limitBytes > 0L) {
+            (usedBytes.toDouble() / limitBytes.toDouble()).toFloat().coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+
+    companion object {
+        const val DEFAULT_DRIVE_LIMIT_BYTES: Long = 15L * 1024L * 1024L * 1024L
+    }
+}
+
+@HiltViewModel
+class DriveBackupViewModel @Inject constructor(
+    private val authManager: DriveAuthManager,
+    private val syncScheduler: DriveSyncScheduler,
+    private val syncCoordinator: DriveSyncCoordinator,
+    private val restoreCoordinator: DriveRestoreCoordinator,
+    private val syncDao: SyncDao,
+    private val preferencesRepository: UserPreferencesRepository
+) : ViewModel() {
+
+    private enum class PendingDriveAction {
+        SYNC,
+        RESTORE
+    }
+
+    private data class SyncDaoSnapshot(
+        val pendingUploads: Int,
+        val pendingDeletes: Int,
+        val lastSuccessTs: Long?,
+        val lastError: String?
+    )
+
+    private data class LocalWorkState(
+        val isBusy: Boolean = false,
+        val statusMessage: String? = null,
+        val pendingConsentIntent: PendingIntent? = null,
+        val lastRestoreSummary: DriveRestoreSummary? = null
+    )
+
+    private val localWorkState = MutableStateFlow(LocalWorkState())
+    private var pendingAction: PendingDriveAction = PendingDriveAction.SYNC
+
+    private val syncDaoSnapshot = combine(
+        syncDao.observePendingUploadCount(),
+        syncDao.observePendingDeleteCount(),
+        syncDao.observeLastSuccessTs(),
+        syncDao.observeLastError()
+    ) { uploads, deletes, lastSuccess, lastError ->
+        SyncDaoSnapshot(
+            pendingUploads = uploads,
+            pendingDeletes = deletes,
+            lastSuccessTs = lastSuccess,
+            lastError = lastError
+        )
+    }
+
+    val uiState: StateFlow<DriveBackupUiState> = combine(
+        preferencesRepository.preferences,
+        syncDaoSnapshot,
+        localWorkState
+    ) { prefs, dao, work ->
+        val effectiveLastSyncTs = listOfNotNull(prefs.lastDriveSyncTs, dao.lastSuccessTs).maxOrNull()
+        val effectiveError = prefs.lastDriveSyncError ?: dao.lastError
+        val effectiveLimit = prefs.driveLimitBytes
+            ?.takeIf { it > 0L }
+            ?: DriveBackupUiState.DEFAULT_DRIVE_LIMIT_BYTES
+
+        DriveBackupUiState(
+            driveConnected = prefs.driveConnected,
+            isBusy = work.isBusy,
+            statusMessage = work.statusMessage,
+            lastSyncFormatted = formatTimestamp(effectiveLastSyncTs),
+            lastError = effectiveError,
+            pendingUploadsCount = dao.pendingUploads,
+            pendingDeletesCount = dao.pendingDeletes,
+            usedBytes = prefs.driveUsedBytes ?: 0L,
+            limitBytes = effectiveLimit,
+            pendingConsentIntent = work.pendingConsentIntent,
+            lastRestoreSummary = work.lastRestoreSummary
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = DriveBackupUiState()
+    )
+
+    fun connectDrive() {
+        if (localWorkState.value.isBusy) return
+        pendingAction = PendingDriveAction.SYNC
+
+        viewModelScope.launch {
+            localWorkState.update {
+                it.copy(isBusy = true, statusMessage = "Connecting to Google Drive…")
+            }
+            when (val authState = authManager.authorize()) {
+                is DriveAuthState.Authorized -> {
+                    onAuthorizedConnected()
+                }
+
+                is DriveAuthState.ResolutionRequired -> {
+                    localWorkState.update {
+                        it.copy(
+                            isBusy = false,
+                            statusMessage = null,
+                            pendingConsentIntent = authState.pendingIntent
+                        )
+                    }
+                }
+
+                is DriveAuthState.Error -> {
+                    preferencesRepository.recordDriveSyncError(authState.message)
+                    localWorkState.update {
+                        it.copy(isBusy = false, statusMessage = authState.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun onConsentResult(resultCode: Int, data: Intent?) {
+        viewModelScope.launch {
+            when (val result = authManager.parseConsentResult(resultCode, data)) {
+                is DriveAuthState.Authorized -> {
+                    onAuthorizedConnected()
+                }
+
+                is DriveAuthState.ResolutionRequired -> {
+                    localWorkState.update {
+                        it.copy(
+                            isBusy = false,
+                            pendingConsentIntent = result.pendingIntent
+                        )
+                    }
+                }
+
+                is DriveAuthState.Error -> {
+                    preferencesRepository.recordDriveSyncError(result.message)
+                    localWorkState.update {
+                        it.copy(isBusy = false, statusMessage = result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun consumeConsentIntent() {
+        localWorkState.update { it.copy(pendingConsentIntent = null) }
+    }
+
+    fun disconnectDrive() {
+        if (localWorkState.value.isBusy) return
+
+        viewModelScope.launch {
+            localWorkState.update {
+                it.copy(isBusy = true, statusMessage = "Disconnecting Google Drive…")
+            }
+            try {
+                syncScheduler.cancelAllSyncWork()
+                authManager.disconnect()
+                localWorkState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = "Disconnected from Google Drive.",
+                        lastRestoreSummary = null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                localWorkState.update {
+                    it.copy(
+                        isBusy = false,
+                        statusMessage = "Disconnected locally from Google Drive."
+                    )
+                }
+            }
+        }
+    }
+
+    fun syncNow() {
+        if (localWorkState.value.isBusy) return
+        pendingAction = PendingDriveAction.SYNC
+
+        viewModelScope.launch {
+            executeSyncInternal()
+        }
+    }
+
+    fun restoreFromDrive() {
+        if (localWorkState.value.isBusy) return
+        pendingAction = PendingDriveAction.RESTORE
+
+        viewModelScope.launch {
+            executeRestoreInternal()
+        }
+    }
+
+    fun clearStatusMessage() {
+        localWorkState.update { it.copy(statusMessage = null) }
+    }
+
+    private suspend fun onAuthorizedConnected() {
+        preferencesRepository.setDriveConnected(true)
+        preferencesRepository.recordDriveSyncError(null)
+        syncScheduler.schedulePeriodicSync()
+
+        when (pendingAction) {
+            PendingDriveAction.SYNC -> executeSyncInternal()
+            PendingDriveAction.RESTORE -> executeRestoreInternal()
+        }
+    }
+
+    private suspend fun executeSyncInternal() {
+        localWorkState.update {
+            it.copy(isBusy = true, statusMessage = "Backing up LifeLog to Google Drive…")
+        }
+        try {
+            val summary = syncCoordinator.syncNow()
+            val message = if (summary.isSuccess) {
+                if (summary.uploadedCount == 0 && summary.deletedCount == 0) {
+                    "Already up to date (${summary.skippedCount} files verified)."
+                } else {
+                    "Backup complete: ${summary.uploadedCount} uploaded, " +
+                        "${summary.deletedCount} deleted, ${summary.skippedCount} unchanged."
+                }
+            } else {
+                "Backup finished with ${summary.failedCount} error(s)."
+            }
+            localWorkState.update {
+                it.copy(isBusy = false, statusMessage = message)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DriveResolutionRequiredException) {
+            pendingAction = PendingDriveAction.SYNC
+            localWorkState.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = "Google Drive consent is required to continue.",
+                    pendingConsentIntent = e.pendingIntent
+                )
+            }
+        } catch (e: DriveHttpException) {
+            val msg = "Drive backup failed (HTTP ${e.statusCode})."
+            preferencesRepository.recordDriveSyncError(msg)
+            localWorkState.update {
+                it.copy(isBusy = false, statusMessage = msg)
+            }
+        } catch (_: Exception) {
+            val msg = "Drive backup failed. Check your connection and try again."
+            preferencesRepository.recordDriveSyncError(msg)
+            localWorkState.update {
+                it.copy(isBusy = false, statusMessage = msg)
+            }
+        }
+    }
+
+    private suspend fun executeRestoreInternal() {
+        localWorkState.update {
+            it.copy(isBusy = true, statusMessage = "Restoring LifeLog from Google Drive…")
+        }
+        try {
+            val summary = restoreCoordinator.restoreFromDrive()
+            preferencesRepository.setDriveConnected(true)
+            syncScheduler.schedulePeriodicSync()
+
+            val message = if (summary.filesDownloaded == 0) {
+                "No backup files were found in LifeLog on Google Drive."
+            } else {
+                "Restored ${summary.daysRestored} day(s) (${summary.filesDownloaded} files)."
+            }
+            localWorkState.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = message,
+                    lastRestoreSummary = summary
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DriveResolutionRequiredException) {
+            pendingAction = PendingDriveAction.RESTORE
+            localWorkState.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = "Google Drive consent is required to restore.",
+                    pendingConsentIntent = e.pendingIntent
+                )
+            }
+        } catch (e: DriveHttpException) {
+            val msg = "Drive restore failed (HTTP ${e.statusCode})."
+            preferencesRepository.recordDriveSyncError(msg)
+            localWorkState.update {
+                it.copy(isBusy = false, statusMessage = msg)
+            }
+        } catch (_: Exception) {
+            val msg = "Drive restore failed. Check your connection and try again."
+            preferencesRepository.recordDriveSyncError(msg)
+            localWorkState.update {
+                it.copy(isBusy = false, statusMessage = msg)
+            }
+        }
+    }
+
+    private fun formatTimestamp(epochMs: Long?): String {
+        if (epochMs == null || epochMs <= 0L) return "Never"
+        return Instant.ofEpochMilli(epochMs)
+            .atZone(ZoneId.systemDefault())
+            .format(DATE_TIME_FORMATTER)
+    }
+
+    private companion object {
+        val DATE_TIME_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", Locale.US)
+    }
+}
