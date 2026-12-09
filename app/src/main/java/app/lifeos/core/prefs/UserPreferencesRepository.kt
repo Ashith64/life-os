@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.lifeos.core.time.DayCutoff
@@ -40,7 +41,13 @@ data class UserPreferences(
     val sleepMiddayHour: Int = DEFAULT_SLEEP_MIDDAY_HOUR,
     val sleepMiddayMinute: Int = DEFAULT_SLEEP_MIDDAY_MINUTE,
     val lastSleepNotifiedDate: String? = null,
-    val lastSleepMiddayRemindedDate: String? = null
+    val lastSleepMiddayRemindedDate: String? = null,
+    val driveConnected: Boolean = false,
+    val driveRootFolderId: String? = null,
+    val lastDriveSyncTs: Long? = null,
+    val lastDriveSyncError: String? = null,
+    val driveUsedBytes: Long? = null,
+    val driveLimitBytes: Long? = null
 ) {
     val formattedCutoffHour: String
         get() = formatCutoffHour(dayCutoffHour)
@@ -102,7 +109,13 @@ class UserPreferencesRepository @Inject constructor(
             sleepMiddayHour = UserPreferences.clampHour(middayHour),
             sleepMiddayMinute = UserPreferences.clampMinute(middayMinute),
             lastSleepNotifiedDate = prefs[KEY_LAST_SLEEP_NOTIFIED_DATE],
-            lastSleepMiddayRemindedDate = prefs[KEY_LAST_SLEEP_MIDDAY_REMINDED_DATE]
+            lastSleepMiddayRemindedDate = prefs[KEY_LAST_SLEEP_MIDDAY_REMINDED_DATE],
+            driveConnected = prefs[KEY_DRIVE_CONNECTED] ?: false,
+            driveRootFolderId = prefs[KEY_DRIVE_ROOT_FOLDER_ID],
+            lastDriveSyncTs = prefs[KEY_LAST_DRIVE_SYNC_TS],
+            lastDriveSyncError = prefs[KEY_LAST_DRIVE_SYNC_ERROR],
+            driveUsedBytes = prefs[KEY_DRIVE_USED_BYTES],
+            driveLimitBytes = prefs[KEY_DRIVE_LIMIT_BYTES]
         )
     }
 
@@ -151,6 +164,57 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun setDriveConnected(connected: Boolean) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_DRIVE_CONNECTED] = connected
+        }
+    }
+
+    suspend fun setDriveRootFolderId(folderId: String?) {
+        context.lifeOsDataStore.edit { prefs ->
+            if (folderId.isNullOrBlank()) {
+                prefs.remove(KEY_DRIVE_ROOT_FOLDER_ID)
+            } else {
+                prefs[KEY_DRIVE_ROOT_FOLDER_ID] = folderId
+            }
+        }
+    }
+
+    suspend fun recordDriveSyncSuccess(timestampUtc: Long) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_LAST_DRIVE_SYNC_TS] = timestampUtc
+            prefs.remove(KEY_LAST_DRIVE_SYNC_ERROR)
+        }
+    }
+
+    suspend fun recordDriveSyncError(error: String?) {
+        context.lifeOsDataStore.edit { prefs ->
+            if (error.isNullOrBlank()) {
+                prefs.remove(KEY_LAST_DRIVE_SYNC_ERROR)
+            } else {
+                prefs[KEY_LAST_DRIVE_SYNC_ERROR] = error
+            }
+        }
+    }
+
+    suspend fun setDriveQuota(usedBytes: Long, limitBytes: Long) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_DRIVE_USED_BYTES] = usedBytes.coerceAtLeast(0L)
+            prefs[KEY_DRIVE_LIMIT_BYTES] = limitBytes.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun clearDriveState() {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_DRIVE_CONNECTED] = false
+            prefs.remove(KEY_DRIVE_ROOT_FOLDER_ID)
+            prefs.remove(KEY_LAST_DRIVE_SYNC_TS)
+            prefs.remove(KEY_LAST_DRIVE_SYNC_ERROR)
+            prefs.remove(KEY_DRIVE_USED_BYTES)
+            prefs.remove(KEY_DRIVE_LIMIT_BYTES)
+        }
+    }
+
     private companion object {
         val KEY_DAY_CUTOFF_HOUR = intPreferencesKey("day_cutoff_hour")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
@@ -161,5 +225,11 @@ class UserPreferencesRepository @Inject constructor(
         val KEY_SLEEP_MIDDAY_MINUTE = intPreferencesKey("sleep_midday_minute")
         val KEY_LAST_SLEEP_NOTIFIED_DATE = stringPreferencesKey("last_sleep_notified_date")
         val KEY_LAST_SLEEP_MIDDAY_REMINDED_DATE = stringPreferencesKey("last_sleep_midday_reminded_date")
+        val KEY_DRIVE_CONNECTED = booleanPreferencesKey("drive_connected")
+        val KEY_DRIVE_ROOT_FOLDER_ID = stringPreferencesKey("drive_root_folder_id")
+        val KEY_LAST_DRIVE_SYNC_TS = longPreferencesKey("last_drive_sync_ts")
+        val KEY_LAST_DRIVE_SYNC_ERROR = stringPreferencesKey("last_drive_sync_error")
+        val KEY_DRIVE_USED_BYTES = longPreferencesKey("drive_used_bytes")
+        val KEY_DRIVE_LIMIT_BYTES = longPreferencesKey("drive_limit_bytes")
     }
 }
