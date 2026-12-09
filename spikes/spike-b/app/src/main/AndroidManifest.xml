@@ -4,7 +4,7 @@
     <!-- Required for Google Play services Sleep API -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
-    <!-- Required to re-register Sleep API updates after device reboot (Slice 3) -->
+    <!-- Required to re-register Sleep API updates after device reboot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
@@ -23,7 +23,18 @@
             </intent-filter>
         </activity>
 
-        <!-- SleepEventsReceiver and BootAndUpdateReceiver will be registered in Slice 3 -->
+        <receiver
+            android:name=".receiver.SleepEventsReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".receiver.BootAndUpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
