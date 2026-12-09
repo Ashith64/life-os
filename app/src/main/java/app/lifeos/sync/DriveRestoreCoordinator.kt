@@ -19,6 +19,8 @@ import app.lifeos.core.journal.JournalAnswerCodec
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.rollups.DailyRollupRepository
+import app.lifeos.security.DelegatingStorageCipher
+import app.lifeos.security.EncryptionMeta
 import app.lifeos.security.StorageCipher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -34,6 +36,11 @@ import java.io.FileInputStream
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+
+class EncryptionKeyRequiredException(
+    val hasPassphraseEnvelope: Boolean,
+    val mkFingerprintPrefix: String
+) : Exception("Encryption key required to decrypt Drive backup.")
 
 data class DriveRestoreSummary(
     val daysRestored: Int = 0,
@@ -120,6 +127,8 @@ class DriveRestoreCoordinator @Inject constructor(
 
                 extractDayDate(remoteFile.relativePath)?.let { restoredDates.add(it) }
             }
+
+            ensureEncryptionUnlockedIfNeeded(lifeLogRoot)
 
             // 3. Parse each restored day directory through StorageCipher and validate schema_version.
             val parser = DriveRestoreParser(cipher = cipher, json = json)
@@ -275,6 +284,28 @@ class DriveRestoreCoordinator @Inject constructor(
                 journalEntriesRestored = journalEntriesRestored,
                 sleepNightsRestored = sleepNightsRestored,
                 attachmentsRestored = attachmentsRestored
+            )
+        }
+    }
+
+    private fun ensureEncryptionUnlockedIfNeeded(lifeLogRoot: File) {
+        val metaDir = File(lifeLogRoot, EncryptionMeta.META_DIR_NAME)
+        val metaFile = File(metaDir, EncryptionMeta.FILE_ENCRYPTION_META)
+        val dekFile = File(metaDir, EncryptionMeta.FILE_DEK_KEYSET)
+        if (!metaFile.exists() || !dekFile.exists()) return
+
+        val meta = runCatching {
+            json.decodeFromString<EncryptionMeta>(metaFile.readText())
+        }.getOrNull() ?: return
+
+        if (meta.migrationState != EncryptionMeta.STATE_ENCRYPTED) return
+
+        val delegating = cipher as? DelegatingStorageCipher ?: return
+        if (!delegating.reloadFromStorage()) {
+            val hasPassphrase = File(metaDir, EncryptionMeta.FILE_MK_PASSPHRASE).exists()
+            throw EncryptionKeyRequiredException(
+                hasPassphraseEnvelope = hasPassphrase,
+                mkFingerprintPrefix = meta.mkFingerprintSha256Prefix
             )
         }
     }

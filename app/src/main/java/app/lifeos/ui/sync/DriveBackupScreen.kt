@@ -23,17 +23,24 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -61,12 +68,16 @@ fun DriveBackupScreen(
     onDisconnectDrive: () -> Unit,
     onSyncNow: () -> Unit,
     onRestoreFromDrive: () -> Unit,
+    onUnlockAndResumeRestore: (String, Boolean) -> Unit = { _, _ -> },
+    onDismissEncryptionUnlock: () -> Unit = {},
     onDismissStatusMessage: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showDisconnectDialog by remember { mutableStateOf(false) }
+    var unlockSecret by remember { mutableStateOf("") }
+    var usePassphraseUnlock by remember { mutableStateOf(false) }
 
     val consentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -260,6 +271,105 @@ fun DriveBackupScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDisconnectDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (uiState.needsEncryptionUnlock) {
+        val effectiveUsePassphrase = usePassphraseUnlock && uiState.hasPassphraseUnlockOption
+        AlertDialog(
+            onDismissRequest = {
+                unlockSecret = ""
+                usePassphraseUnlock = false
+                onDismissEncryptionUnlock()
+            },
+            title = { Text("Decrypt Drive Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (!uiState.unlockFingerprintPrefix.isNullOrBlank()) {
+                            "Backup key fingerprint: ${uiState.unlockFingerprintPrefix}"
+                        } else {
+                            "This backup is encrypted. Provide your recovery key to decrypt."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+
+                    if (uiState.hasPassphraseUnlockOption) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !effectiveUsePassphrase,
+                                onClick = {
+                                    usePassphraseUnlock = false
+                                    unlockSecret = ""
+                                },
+                                label = { Text("24-Word Phrase") }
+                            )
+                            FilterChip(
+                                selected = effectiveUsePassphrase,
+                                onClick = {
+                                    usePassphraseUnlock = true
+                                    unlockSecret = ""
+                                },
+                                label = { Text("Passphrase") }
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = unlockSecret,
+                        onValueChange = { unlockSecret = it },
+                        label = {
+                            Text(
+                                if (effectiveUsePassphrase) {
+                                    "Recovery passphrase"
+                                } else {
+                                    "24-word BIP-39 phrase"
+                                }
+                            )
+                        },
+                        singleLine = effectiveUsePassphrase,
+                        minLines = if (effectiveUsePassphrase) 1 else 3,
+                        visualTransformation = if (effectiveUsePassphrase) {
+                            PasswordVisualTransformation()
+                        } else {
+                            VisualTransformation.None
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (effectiveUsePassphrase) {
+                                KeyboardType.Password
+                            } else {
+                                KeyboardType.Text
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val secret = unlockSecret
+                        unlockSecret = ""
+                        usePassphraseUnlock = false
+                        onUnlockAndResumeRestore(secret, effectiveUsePassphrase)
+                    },
+                    enabled = unlockSecret.isNotBlank() && !uiState.isBusy
+                ) {
+                    Text("Unlock & Restore")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        unlockSecret = ""
+                        usePassphraseUnlock = false
+                        onDismissEncryptionUnlock()
+                    }
+                ) {
                     Text("Cancel")
                 }
             }
