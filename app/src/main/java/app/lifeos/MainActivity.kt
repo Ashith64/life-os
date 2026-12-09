@@ -1,75 +1,110 @@
 package app.lifeos
 
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
-import app.lifeos.ui.theme.LifeOsDimens
-import app.lifeos.ui.theme.LifeOsGroupedShapes
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.lifeos.security.BiometricAuthHelper
+import app.lifeos.ui.lock.LockScreen
+import app.lifeos.ui.lock.LockViewModel
+import app.lifeos.ui.navigation.LifeOsAppShell
 import app.lifeos.ui.theme.LifeOsTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
+    private val lockViewModel: LockViewModel by viewModels()
+    private var isPromptShowing: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            LifeOsTheme {
-                FoundationPlaceholderScreen()
-            }
-        }
-    }
-}
 
-@Composable
-private fun FoundationPlaceholderScreen() {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = LifeOsDimens.ScreenHorizontalPadding),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Surface(
-                shape = LifeOsGroupedShapes.SingleItem,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
+        // Enforce FLAG_SECURE before any UI renders (blocks screenshots & Recents previews).
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        enableEdgeToEdge()
+
+        setContent {
+            val lockUiState by lockViewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(
+                lockUiState.isLocked,
+                lockUiState.pendingAutoPrompt,
+                lockUiState.capability
             ) {
-                Column(
-                    modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
-                    verticalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
+                if (
+                    lockUiState.isLocked &&
+                    lockUiState.pendingAutoPrompt &&
+                    lockUiState.capability.canAuthenticate
                 ) {
-                    Text(
-                        text = "Life OS",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                    lockViewModel.consumeAutoPrompt()
+                    launchBiometricPrompt()
+                }
+            }
+
+            LifeOsTheme {
+                if (lockUiState.isLocked) {
+                    LockScreen(
+                        uiState = lockUiState,
+                        onUnlockClick = { launchBiometricPrompt() }
                     )
-                    Text(
-                        text = "Phase 1 — Slice 1 foundation scaffold ready.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    LifeOsAppShell(
+                        onLockNow = lockViewModel::onManualLock
                     )
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val capability = BiometricAuthHelper.checkCapability(applicationContext)
+        lockViewModel.updateCapability(capability)
+        lockViewModel.onForegrounded(nowMs = SystemClock.elapsedRealtime())
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lockViewModel.onBackgrounded(
+            isChangingConfigurations = isChangingConfigurations,
+            nowMs = SystemClock.elapsedRealtime()
+        )
+    }
+
+    override fun onDestroy() {
+        isPromptShowing = false
+        super.onDestroy()
+    }
+
+    private fun launchBiometricPrompt() {
+        if (isPromptShowing) return
+        val capability = BiometricAuthHelper.checkCapability(applicationContext)
+        lockViewModel.updateCapability(capability)
+        if (!capability.canAuthenticate) return
+
+        isPromptShowing = true
+        BiometricAuthHelper.authenticate(
+            activity = this,
+            title = "Unlock Life OS",
+            subtitle = "Use fingerprint or device PIN / pattern / password",
+            onSuccess = {
+                isPromptShowing = false
+                lockViewModel.onAuthSuccess()
+            },
+            onFailure = {
+                lockViewModel.onAuthFailure()
+            },
+            onError = { errorCode, errString ->
+                isPromptShowing = false
+                lockViewModel.onAuthError(errorCode, errString)
+            }
+        )
     }
 }
