@@ -28,4 +28,5 @@ object NestedRoutes {
     const val USAGE_DEBUG = "usage_debug"
     const val DRIVE_BACKUP = "drive_backup"
     const val WEEKLY_TRENDS = "weekly_trends"
+    const val DATA_EXPORT = "data_export"
 }
