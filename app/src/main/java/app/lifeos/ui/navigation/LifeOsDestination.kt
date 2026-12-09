@@ -25,4 +25,5 @@ object NestedRoutes {
     const val DIAGNOSTICS = "diagnostics"
     const val TASK_TEMPLATES = "task_templates"
     const val JOURNAL_QUESTIONS = "journal_questions"
+    const val USAGE_DEBUG = "usage_debug"
 }

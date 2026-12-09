@@ -53,9 +53,13 @@ import app.lifeos.ui.journal.JournalQuestionsScreen
 import app.lifeos.ui.journal.JournalQuestionsViewModel
 import app.lifeos.ui.journal.JournalScreen
 import app.lifeos.ui.journal.JournalViewModel
+import app.lifeos.ui.screen.ScreenTimeScreen
+import app.lifeos.ui.screen.ScreenTimeViewModel
 import app.lifeos.ui.settings.DiagnosticsScreen
 import app.lifeos.ui.settings.DiagnosticsViewModel
 import app.lifeos.ui.settings.SetupHealthScreen
+import app.lifeos.ui.settings.UsageDebugScreen
+import app.lifeos.ui.settings.UsageDebugViewModel
 import app.lifeos.ui.tasks.TaskTemplatesScreen
 import app.lifeos.ui.tasks.TaskTemplatesViewModel
 import app.lifeos.ui.theme.LifeOsDimens
@@ -146,9 +150,14 @@ fun LifeOsAppShell(
                 )
             }
             composable(TopLevelTab.SCREEN.route) {
-                TabPlaceholderScreen(
-                    title = "Screen",
-                    subtitle = "App usage, unlocks, and daily screen time will live here."
+                val screenViewModel: ScreenTimeViewModel = hiltViewModel()
+                val screenState by screenViewModel.uiState.collectAsStateWithLifecycle()
+                ScreenTimeScreen(
+                    uiState = screenState,
+                    onSelectDate = screenViewModel::selectDate,
+                    onRefreshNow = screenViewModel::refreshNow,
+                    onResumeCheck = screenViewModel::onResumeCheck,
+                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
                 )
             }
             composable(TopLevelTab.JOURNAL.route) {
@@ -219,6 +228,16 @@ fun LifeOsAppShell(
                 val diagnosticsState by diagnosticsViewModel.uiState.collectAsStateWithLifecycle()
                 DiagnosticsScreen(
                     uiState = diagnosticsState,
+                    onOpenUsageDebug = { navController.navigate(NestedRoutes.USAGE_DEBUG) },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(NestedRoutes.USAGE_DEBUG) {
+                val debugViewModel: UsageDebugViewModel = hiltViewModel()
+                val debugState by debugViewModel.uiState.collectAsStateWithLifecycle()
+                UsageDebugScreen(
+                    uiState = debugState,
+                    onRunCatchUpNow = debugViewModel::runCatchUpAndRebuildNow,
                     onBack = { navController.popBackStack() }
                 )
             }

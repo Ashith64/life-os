@@ -1,5 +1,6 @@
 package app.lifeos.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
@@ -38,9 +43,12 @@ private data class DiagnosticRow(
 @Composable
 fun DiagnosticsScreen(
     uiState: DiagnosticsUiState,
+    onOpenUsageDebug: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var schemaTapCount by remember { mutableIntStateOf(0) }
+
     val systemRows = listOf(
         DiagnosticRow("app_version", "App Version", uiState.appVersion),
         DiagnosticRow("schema_version", "Room Schema Version", "v${uiState.schemaVersion}"),
@@ -101,7 +109,22 @@ fun DiagnosticsScreen(
                 SectionHeader("BUILD & SCHEMA")
             }
             itemsIndexed(systemRows, key = { _, r -> r.id }) { index, row ->
-                DiagnosticRowCard(row = row, shape = groupedShapeFor(index, systemRows.size))
+                val onRowClick = if (row.id == "schema_version") {
+                    {
+                        schemaTapCount += 1
+                        if (schemaTapCount >= 5) {
+                            schemaTapCount = 0
+                            onOpenUsageDebug()
+                        }
+                    }
+                } else {
+                    null
+                }
+                DiagnosticRowCard(
+                    row = row,
+                    shape = groupedShapeFor(index, systemRows.size),
+                    onClick = onRowClick
+                )
             }
 
             item(key = "hdr_tables") {
@@ -139,12 +162,21 @@ private fun SectionHeader(text: String) {
 private fun DiagnosticRowCard(
     row: DiagnosticRow,
     shape: Shape,
-    monospaceLabel: Boolean = false
+    monospaceLabel: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
+    val cardModifier = if (onClick != null) {
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    } else {
+        Modifier.fillMaxWidth()
+    }
+
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
+        modifier = cardModifier
     ) {
         Row(
             modifier = Modifier.padding(
