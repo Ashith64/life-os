@@ -5,9 +5,12 @@ import androidx.lifecycle.viewModelScope
 import app.lifeos.core.checkins.CheckInRecord
 import app.lifeos.core.checkins.CheckInRepository
 import app.lifeos.core.db.entity.TaskInstanceEntity
-import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.core.rollups.DailyRollupMetrics
+import app.lifeos.core.rollups.DailyRollupRepository
+import app.lifeos.core.rollups.WeeklyTrendsCalculator
+import app.lifeos.core.rollups.WeeklyTrendsReport
 import app.lifeos.core.tasks.TaskRepository
 import app.lifeos.core.time.DayCutoff
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -34,6 +37,8 @@ import javax.inject.Inject
 data class TodayUiState(
     val todayDate: String = "",
     val yesterdayDate: String = "",
+    val glance: TodayGlanceMetrics = TodayGlanceMetrics(),
+    val weeklyTrendsPreview: WeeklyTrendsReport = WeeklyTrendsCalculator.compute(emptyList()),
     val todayTasks: List<TaskInstanceEntity> = emptyList(),
     val missedYesterdayTasks: List<TaskInstanceEntity> = emptyList(),
     val todayCheckIns: List<CheckInRecord> = emptyList(),
@@ -67,56 +72,107 @@ private data class CheckInDraft(
     val tags: Set<String> = emptySet()
 )
 
+private data class LogicalDateWindow(
+    val today: String,
+    val yesterday: String,
+    val weekStart: String
+)
+
+private data class TodayInteractiveData(
+    val todayTasks: List<TaskInstanceEntity>,
+    val missedYesterday: List<TaskInstanceEntity>,
+    val checkIns: List<CheckInRecord>,
+    val draft: CheckInDraft
+)
+
+private data class TodayAnalyticsData(
+    val todayRollup: DailyRollupMetrics?,
+    val weekRollups: List<DailyRollupMetrics>,
+    val prefs: UserPreferences
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TodayViewModel @Inject constructor(
     private val taskRepository: TaskRepository,
     private val checkInRepository: CheckInRepository,
-    private val preferencesRepository: UserPreferencesRepository,
-    private val dayMirrorRegenerator: DayMirrorRegenerator
+    private val dailyRollupRepository: DailyRollupRepository,
+    private val preferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
     private val checkInDraft = MutableStateFlow(CheckInDraft())
 
-    private val logicalDatePairFlow = preferencesRepository.preferences
+    private val logicalDateWindowFlow = preferencesRepository.preferences
         .map { prefs ->
             val nowMs = System.currentTimeMillis()
             val tzOffsetMin = ZoneId.systemDefault().rules.getOffset(
                 Instant.ofEpochMilli(nowMs)
             ).totalSeconds / 60
             val today = DayCutoff.deriveLocalDate(nowMs, tzOffsetMin, prefs.dayCutoffHour)
-            val yesterday = LocalDate.parse(today)
-                .minusDays(1)
-                .format(DateTimeFormatter.ISO_LOCAL_DATE)
-            today to yesterday
+            val parsedToday = LocalDate.parse(today)
+            val yesterday = parsedToday.minusDays(1L).format(DateTimeFormatter.ISO_LOCAL_DATE)
+            val weekStart = parsedToday.minusDays(6L).format(DateTimeFormatter.ISO_LOCAL_DATE)
+            LogicalDateWindow(
+                today = today,
+                yesterday = yesterday,
+                weekStart = weekStart
+            )
         }
         .distinctUntilChanged()
-        .onEach { (today, yesterday) ->
-            taskRepository.ensureDayGenerated(today)
-            dayMirrorRegenerator.regenerateDay(today)
-            dayMirrorRegenerator.regenerateDay(yesterday)
+        .onEach { window ->
+            taskRepository.ensureDayGenerated(window.today)
+            dailyRollupRepository.rebuildDay(window.today, regenerateMirror = true)
+            dailyRollupRepository.rebuildDay(window.yesterday, regenerateMirror = true)
         }
 
-    val uiState: StateFlow<TodayUiState> = logicalDatePairFlow
-        .flatMapLatest { (today, yesterday) ->
-            combine(
-                taskRepository.observeInstancesForDate(today),
-                taskRepository.observeMissedForDate(yesterday),
-                checkInRepository.observeCheckInsForDate(today),
-                checkInDraft,
-                preferencesRepository.preferences
-            ) { todayTasks, missedYesterday, checkIns, draft, prefs ->
-                val (syncText, hasError) = formatDriveSyncStatus(prefs)
-                TodayUiState(
-                    todayDate = today,
-                    yesterdayDate = yesterday,
+    val uiState: StateFlow<TodayUiState> = logicalDateWindowFlow
+        .flatMapLatest { window ->
+            val interactiveFlow = combine(
+                taskRepository.observeInstancesForDate(window.today),
+                taskRepository.observeMissedForDate(window.yesterday),
+                checkInRepository.observeCheckInsForDate(window.today),
+                checkInDraft
+            ) { todayTasks, missedYesterday, checkIns, draft ->
+                TodayInteractiveData(
                     todayTasks = todayTasks,
-                    missedYesterdayTasks = missedYesterday,
-                    todayCheckIns = checkIns,
-                    selectedMood = draft.mood,
-                    selectedEnergy = draft.energy,
-                    selectedStress = draft.stress,
-                    selectedTags = draft.tags,
+                    missedYesterday = missedYesterday,
+                    checkIns = checkIns,
+                    draft = draft
+                )
+            }
+
+            val analyticsFlow = combine(
+                dailyRollupRepository.observeRollup(window.today),
+                dailyRollupRepository.observeRollupsInRange(window.weekStart, window.today),
+                preferencesRepository.preferences
+            ) { todayRollup, weekRollups, prefs ->
+                TodayAnalyticsData(
+                    todayRollup = todayRollup,
+                    weekRollups = weekRollups,
+                    prefs = prefs
+                )
+            }
+
+            combine(interactiveFlow, analyticsFlow) { interactive, analytics ->
+                val (syncText, hasError) = formatDriveSyncStatus(analytics.prefs)
+                val glance = buildGlanceMetrics(analytics.todayRollup)
+                val weeklyPreview = WeeklyTrendsCalculator.compute(
+                    currentWindowRollups = analytics.weekRollups,
+                    windowDays = 7
+                )
+
+                TodayUiState(
+                    todayDate = window.today,
+                    yesterdayDate = window.yesterday,
+                    glance = glance,
+                    weeklyTrendsPreview = weeklyPreview,
+                    todayTasks = interactive.todayTasks,
+                    missedYesterdayTasks = interactive.missedYesterday,
+                    todayCheckIns = interactive.checkIns,
+                    selectedMood = interactive.draft.mood,
+                    selectedEnergy = interactive.draft.energy,
+                    selectedStress = interactive.draft.stress,
+                    selectedTags = interactive.draft.tags,
                     driveSyncStatusText = syncText,
                     driveSyncHasError = hasError
                 )
@@ -138,7 +194,7 @@ class TodayViewModel @Inject constructor(
                 completedTs = System.currentTimeMillis(),
                 logicalDate = today
             )
-            dayMirrorRegenerator.regenerateDay(today)
+            dailyRollupRepository.rebuildDay(today, regenerateMirror = true)
         }
     }
 
@@ -153,7 +209,7 @@ class TodayViewModel @Inject constructor(
                 logicalDate = today,
                 carryOver = true
             )
-            dayMirrorRegenerator.regenerateDay(today)
+            dailyRollupRepository.rebuildDay(today, regenerateMirror = true)
         }
     }
 
@@ -163,7 +219,7 @@ class TodayViewModel @Inject constructor(
 
         viewModelScope.launch {
             taskRepository.deleteInstance(id)
-            dayMirrorRegenerator.regenerateDay(today)
+            dailyRollupRepository.rebuildDay(today, regenerateMirror = true)
         }
     }
 
@@ -206,8 +262,60 @@ class TodayViewModel @Inject constructor(
                 cutoffHour = prefs.dayCutoffHour
             )
             checkInDraft.value = CheckInDraft()
-            dayMirrorRegenerator.regenerateDay(localDate)
+            dailyRollupRepository.rebuildDay(localDate, regenerateMirror = true)
         }
+    }
+
+    private fun buildGlanceMetrics(rollup: DailyRollupMetrics?): TodayGlanceMetrics {
+        if (rollup == null) return TodayGlanceMetrics()
+
+        val sleepDurationMs = rollup.sleepDurationMs?.takeIf { it > 0L }
+        val sleepFormatted = sleepDurationMs?.let {
+            WeeklyTrendsCalculator.formatDurationMs(it)
+        } ?: "—"
+        val sleepVerified = rollup.sleepVerified == true
+        val sleepSubtitle = when {
+            sleepDurationMs == null -> "No sleep logged"
+            sleepVerified -> "Verified"
+            else -> "Estimate"
+        }
+
+        val effectiveScreenMs = if (rollup.totalAppForegroundMs > 0L) {
+            rollup.totalAppForegroundMs
+        } else {
+            rollup.totalScreenOnMs
+        }
+        val screenFormatted = WeeklyTrendsCalculator.formatDurationMs(effectiveScreenMs)
+        val unlocks = rollup.unlockCount
+        val screenSubtitle = "$unlocks ${if (unlocks == 1) "unlock" else "unlocks"}"
+
+        val tasksDone = rollup.tasksDone + rollup.tasksDoneLate
+        val tasksTotal = tasksDone + rollup.tasksOpen + rollup.tasksMissed
+
+        val moodEnergyParts = buildList {
+            rollup.avgMood?.let { add(String.format(Locale.US, "M%.1f", it)) }
+            rollup.avgEnergy?.let { add(String.format(Locale.US, "E%.1f", it)) }
+            if (isEmpty()) {
+                rollup.avgStress?.let { add(String.format(Locale.US, "S%.1f", it)) }
+            }
+        }
+        val moodEnergySummary = if (moodEnergyParts.isNotEmpty()) {
+            moodEnergyParts.joinToString(" ")
+        } else {
+            "—"
+        }
+
+        return TodayGlanceMetrics(
+            sleepDurationFormatted = sleepFormatted,
+            sleepSubtitle = sleepSubtitle,
+            sleepVerified = sleepVerified,
+            screenTimeFormatted = screenFormatted,
+            screenSubtitle = screenSubtitle,
+            tasksDoneCount = tasksDone,
+            tasksTotalCount = tasksTotal,
+            moodEnergySummary = moodEnergySummary,
+            checkInCount = rollup.checkInCount
+        )
     }
 
     private fun formatDriveSyncStatus(prefs: UserPreferences): Pair<String?, Boolean> {

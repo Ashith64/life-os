@@ -1,0 +1,57 @@
+# Life OS — Curated Baseline Profile (Human-Readable Profile Format)
+# Pre-compiles cold-start, biometric lock, Room rollup queries, and Today dashboard hot paths.
+
+# --- 1. Application & Activity Cold Start ---
+Lapp/lifeos/LifeOsApp;
+HSPLapp/lifeos/LifeOsApp;->**(**)**
+Lapp/lifeos/MainActivity;
+HSPLapp/lifeos/MainActivity;->**(**)**
+HSPLapp/lifeos/Hilt_*;->**(**)**
+HSPLapp/lifeos/Dagger*;->**(**)**
+
+# --- 2. Biometric Lock & Security Gate ---
+Lapp/lifeos/security/BiometricAuthHelper;
+Lapp/lifeos/security/BiometricCapability;
+HSPLapp/lifeos/security/**;->**(**)**
+Lapp/lifeos/ui/lock/LockViewModel;
+Lapp/lifeos/ui/lock/LockScreenKt;
+HSPLapp/lifeos/ui/lock/**;->**(**)**
+
+# --- 3. Preferences, Room Database & Rollups (Dashboard Data Layer) ---
+Lapp/lifeos/core/prefs/UserPreferencesRepository;
+Lapp/lifeos/core/prefs/UserPreferences;
+HSPLapp/lifeos/core/prefs/**;->**(**)**
+Lapp/lifeos/core/db/LifeOsDatabase;
+Lapp/lifeos/core/db/LifeOsDatabase_Impl;
+HSPLapp/lifeos/core/db/LifeOsDatabase;->**(**)**
+HSPLapp/lifeos/core/db/LifeOsDatabase_Impl;->**(**)**
+HSPLapp/lifeos/core/db/dao/DailyRollupDao*;->**(**)**
+HSPLapp/lifeos/core/db/dao/TaskDao*;->**(**)**
+Lapp/lifeos/core/rollups/DailyRollupRepository;
+Lapp/lifeos/core/rollups/DailyRollupMetrics;
+Lapp/lifeos/core/rollups/WeeklyTrendsCalculator;
+HSPLapp/lifeos/core/rollups/**;->**(**)**
+HSPLapp/lifeos/core/time/**;->**(**)**
+HSPLapp/lifeos/core/tasks/**;->**(**)**
+HSPLapp/lifeos/core/checkins/**;->**(**)**
+
+# --- 4. Compose Theme, App Shell & Today Dashboard ---
+Lapp/lifeos/ui/theme/LifeOsDimens;
+Lapp/lifeos/ui/theme/LifeOsGroupedShapes;
+HSPLapp/lifeos/ui/theme/**;->**(**)**
+Lapp/lifeos/ui/navigation/LifeOsAppShellKt;
+Lapp/lifeos/ui/navigation/TopLevelTab;
+HPLapp/lifeos/ui/navigation/**;->**(**)**
+Lapp/lifeos/ui/today/TodayViewModel;
+Lapp/lifeos/ui/today/TodayUiState;
+Lapp/lifeos/ui/today/TodayGlanceMetrics;
+Lapp/lifeos/ui/today/TodayScreenKt;
+HPLapp/lifeos/ui/today/**;->**(**)**
+
+# --- 5. Startup Collector & Worker Schedulers ---
+Lapp/lifeos/collectors/usage/UsageWorkScheduler;
+HPLapp/lifeos/collectors/usage/UsageWorkScheduler;->**(**)**
+Lapp/lifeos/collectors/sleep/SleepApiRegistrar;
+HPLapp/lifeos/collectors/sleep/SleepApiRegistrar;->**(**)**
+Lapp/lifeos/features/sleep/SleepWorkScheduler;
+HPLapp/lifeos/features/sleep/SleepWorkScheduler;->**(**)**

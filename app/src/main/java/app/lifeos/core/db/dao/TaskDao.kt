@@ -51,6 +51,12 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInstances(instances: List<TaskInstanceEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertInstances(instances: List<TaskInstanceEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertInstancesIgnore(instances: List<TaskInstanceEntity>)
+
     @Update
     suspend fun updateInstance(instance: TaskInstanceEntity)
 
@@ -59,4 +65,23 @@ interface TaskDao {
 
     @Query("DELETE FROM task_instances WHERE id = :id")
     suspend fun deleteInstanceById(id: Long)
+
+    @Query("DELETE FROM task_instances")
+    suspend fun deleteAllInstances()
+
+    @Query(
+        """
+        SELECT * FROM task_instances
+        WHERE (:startDate IS NULL OR date >= :startDate)
+          AND (:endDate IS NULL OR date <= :endDate)
+        ORDER BY date ASC, is_extra ASC, id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getInstancesPageInDateRange(
+        startDate: String?,
+        endDate: String?,
+        limit: Int,
+        offset: Int
+    ): List<TaskInstanceEntity>
 }

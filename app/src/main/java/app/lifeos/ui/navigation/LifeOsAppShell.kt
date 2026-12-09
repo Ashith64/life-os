@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +52,8 @@ import androidx.navigation.compose.rememberNavController
 import app.lifeos.core.prefs.ThemeMode
 import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.security.BiometricCapability
+import app.lifeos.ui.export.DataExportScreen
+import app.lifeos.ui.export.DataExportViewModel
 import app.lifeos.ui.journal.JournalQuestionsScreen
 import app.lifeos.ui.journal.JournalQuestionsViewModel
 import app.lifeos.ui.journal.JournalScreen
@@ -72,6 +75,8 @@ import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
 import app.lifeos.ui.today.TodayScreen
 import app.lifeos.ui.today.TodayViewModel
+import app.lifeos.ui.trends.WeeklyTrendsScreen
+import app.lifeos.ui.trends.WeeklyTrendsViewModel
 
 private data class TimePreset(
     val hour: Int,
@@ -180,6 +185,7 @@ fun LifeOsAppShell(
                     onSelectStress = todayViewModel::selectStress,
                     onToggleTag = todayViewModel::toggleTag,
                     onSubmitCheckIn = todayViewModel::submitCheckIn,
+                    onOpenWeeklyTrends = { navController.navigate(NestedRoutes.WEEKLY_TRENDS) },
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) }
                 )
             }
@@ -245,6 +251,7 @@ fun LifeOsAppShell(
                     onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
                     onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
+                    onOpenDataExport = { navController.navigate(NestedRoutes.DATA_EXPORT) },
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
                     onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) },
                     onLockNow = onLockNow
@@ -292,6 +299,23 @@ fun LifeOsAppShell(
                     onBack = { navController.popBackStack() }
                 )
             }
+            composable(NestedRoutes.DATA_EXPORT) {
+                val exportViewModel: DataExportViewModel = hiltViewModel()
+                val exportState by exportViewModel.uiState.collectAsStateWithLifecycle()
+                DataExportScreen(
+                    uiState = exportState,
+                    onSelectFormat = exportViewModel::setFormat,
+                    onToggleIncludeMedia = exportViewModel::setIncludeMedia,
+                    onSetDateRange = exportViewModel::setDateRange,
+                    onExportToUri = exportViewModel::exportToUri,
+                    onSelectImportMode = exportViewModel::setImportMode,
+                    onArchiveSelectedForImport = exportViewModel::onArchiveSelectedForImport,
+                    onConfirmReplaceImport = exportViewModel::confirmReplaceImport,
+                    onDismissReplaceConfirm = exportViewModel::dismissReplaceConfirm,
+                    onClearMessages = exportViewModel::clearMessages,
+                    onBack = { navController.popBackStack() }
+                )
+            }
             composable(NestedRoutes.SETUP_HEALTH) {
                 SetupHealthScreen(
                     biometricCapability = biometricCapability,
@@ -315,6 +339,16 @@ fun LifeOsAppShell(
                 UsageDebugScreen(
                     uiState = debugState,
                     onRunCatchUpNow = debugViewModel::runCatchUpAndRebuildNow,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(NestedRoutes.WEEKLY_TRENDS) {
+                val trendsViewModel: WeeklyTrendsViewModel = hiltViewModel()
+                val trendsState by trendsViewModel.uiState.collectAsStateWithLifecycle()
+                WeeklyTrendsScreen(
+                    uiState = trendsState,
+                    onSelectWindowDays = trendsViewModel::selectWindowDays,
+                    onSelectDate = trendsViewModel::selectDate,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -387,6 +421,7 @@ private fun MoreTabScreen(
     onOpenTaskTemplates: () -> Unit,
     onOpenJournalQuestions: () -> Unit,
     onOpenDriveBackup: () -> Unit,
+    onOpenDataExport: () -> Unit,
     onOpenSetupHealth: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onLockNow: () -> Unit
@@ -637,6 +672,15 @@ private fun MoreTabScreen(
                     subtitle = driveSubtitle,
                     shape = LifeOsGroupedShapes.VerticalTop,
                     onClick = onOpenDriveBackup
+                )
+            }
+            item(key = "tile_data_export") {
+                GroupedActionTile(
+                    icon = Icons.Rounded.ImportExport,
+                    title = "Data & Export",
+                    subtitle = "Export ZIP/CSV/JSONL archives or restore from backup",
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    onClick = onOpenDataExport
                 )
             }
             item(key = "tile_setup_health") {

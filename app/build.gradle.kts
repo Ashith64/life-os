@@ -101,6 +101,9 @@ dependencies {
     // Approved Phase 5 library (Google Identity Services AuthorizationClient)
     implementation("com.google.android.gms:play-services-auth:21.6.0")
 
+    // Approved Phase 6 Option B library (Baseline Profile Installer)
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")

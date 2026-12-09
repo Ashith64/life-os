@@ -1,6 +1,6 @@
 # Life OS — Plan & Phase Status
 
-**Current phase:** Phase 5 (Drive backup) — Done; Next up: Phase 6 (Dashboard, export and import)
+**Current phase:** Phase 6 (Dashboard, export and import) — Done (next: Phase 7)
 **Target device:** Samsung Galaxy M35 5G (`minSdk 33`)
 **Stack:** Kotlin, Jetpack Compose (Material 3), Hilt, Room, WorkManager, CameraX, Media3 Transformer, Coil, `kotlinx.serialization`, Drive REST API, Google Identity Services authorization, `androidx.biometric`. Single Gradle module, package `app.lifeos`.
 
@@ -53,7 +53,7 @@ Done when: each spike has a written result (`works`, `partly works`, `fails`) in
 ### Phase 5: Drive backup (Status: Done)
 - GIS `AuthorizationClient.authorize` (`drive.file`), Drive REST API (multipart + resumable), per-file content hash tracking, `pending_drive_deletes`, exponential backoff WorkManager sync (unmetered + charging + Sync now), storage meter (15 GB), restore from Drive, sync planner unit tests.
 
-### Phase 6: Dashboard, export and import (Status: Not started)
+### Phase 6: Dashboard, export and import (Status: Done)
 - Mindful-style Today dashboard (`daily_rollups` only, ~1s cold start), weekly view & trends, Data & Export screen (SAF streaming CSV/JSON/ZIP with optional media, `data_dictionary.md`, checksum manifest), Import/restore + round-trip test, baseline profile & macrobenchmark.
 
 ### Phase 7: Websites and extras (Status: Not started)

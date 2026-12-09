@@ -63,6 +63,15 @@ interface SleepNightDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: SleepNightEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<SleepNightEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(entities: List<SleepNightEntity>)
+
+    @Query("DELETE FROM sleep_nights")
+    suspend fun deleteAll()
+
     @Query(
         """
         DELETE FROM sleep_nights
@@ -70,4 +79,20 @@ interface SleepNightDao {
         """
     )
     suspend fun deleteAutoNightsForDate(nightDate: String)
+
+    @Query(
+        """
+        SELECT * FROM sleep_nights
+        WHERE (:startDate IS NULL OR night_date >= :startDate)
+          AND (:endDate IS NULL OR night_date <= :endDate)
+        ORDER BY night_date ASC, nap ASC, bed_ts ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getNightsPageInDateRange(
+        startDate: String?,
+        endDate: String?,
+        limit: Int,
+        offset: Int
+    ): List<SleepNightEntity>
 }
