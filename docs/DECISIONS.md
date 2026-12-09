@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 2026-12-09 | Module & package | Single Gradle module, package `app.lifeos` | Accepted default (changeable before Phase 1) |
 | 2026-12-09 | Recurring tasks | Missed recurring default tasks stay `missed` on their own day and are never copied onto today; Today shows a read-only Missed yesterday strip | Accepted default (changeable before Phase 1) |
-| 2026-12-09 | `QUERY_ALL_PACKAGES` | Used in `spikes/spike-a` only to resolve app labels; the real Life OS app (`app/`) must **not** copy `QUERY_ALL_PACKAGES` without an explicit decision | Open (decide before Phase 3) |
+| 2026-12-09 | `QUERY_ALL_PACKAGES` | Used in `spikes/spike-a` only to resolve app labels; the real Life OS app (`app/`) must **not** copy `QUERY_ALL_PACKAGES` without an explicit decision | Approved (2026-12-09): private personal app not targeting Play Store; approved for resolving app labels/icons in Screen tab |
 
 ## Phase 0 Spike Results
 
