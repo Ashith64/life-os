@@ -8,6 +8,7 @@ import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.time.DayCutoff
+import app.lifeos.security.EncryptionMeta
 import app.lifeos.security.StorageCipher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -434,7 +435,29 @@ class DriveSyncCoordinator @Inject constructor(
             mimeType = "application/json"
         )
 
-        return listOf(writtenDict, writtenManifest, writtenSchema)
+        val metaFiles = mutableListOf(writtenDict, writtenManifest, writtenSchema)
+
+        // Include platform-independent encryption metadata envelopes in _meta/ when present.
+        val encryptionMetaFileNames = listOf(
+            EncryptionMeta.FILE_ENCRYPTION_META,
+            EncryptionMeta.FILE_DEK_KEYSET,
+            EncryptionMeta.FILE_MK_PASSPHRASE
+        )
+        for (fileName in encryptionMetaFileNames) {
+            val file = File(metaDir, fileName)
+            if (file.exists() && file.isFile) {
+                metaFiles.add(
+                    LocalSyncFile(
+                        relativePath = "$META_DIR_NAME/$fileName",
+                        contentHash = sha256File(file),
+                        sizeBytes = file.length(),
+                        mimeType = "application/json"
+                    )
+                )
+            }
+        }
+
+        return metaFiles.sortedBy { it.relativePath }
     }
 
     private fun writeEncryptedMetaFile(
