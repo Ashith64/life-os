@@ -18,4 +18,4 @@ Record each spike's outcome (`works`, `partly works`, `fails`), key measurements
 - **Spike D (Drive):** Pending
 - **Spike E (Background reliability):** Pending
 - **Spike F (Biometric):** `works` — Tested on Samsung M35 5G (`user 0`, One UI). `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL` unlocked via fingerprint and device PIN fallback cleanly, `WindowManager.LayoutParams.FLAG_SECURE` blocked hardware screenshots and hid the Recents preview when enabled, and `5s`/background re-lock + rotation checks passed.
-- **Optional Spike G (UI reference):** Pending
+- **Optional Spike G (UI reference):** `works` — Inspected `akaMrNagar/Mindful` (read-only) and documented Compose Material 3 tokens (`#3F51B5` seed + AMOLED dark option, `24.dp`/`6.dp` grouped card radii with `4.dp` gaps, `80.dp` auto-hiding `NavigationBar`, `232.dp` gradient bar chart, and `350 ms` motion specs) in `docs/UI_REFERENCE.md`.
