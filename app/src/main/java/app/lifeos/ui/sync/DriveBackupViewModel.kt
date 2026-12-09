@@ -2,11 +2,22 @@ package app.lifeos.ui.sync
 
 import android.accounts.Account
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.lifeos.R
 import app.lifeos.core.db.dao.SyncDao
+import app.lifeos.core.files.DayMirrorRegenerator
+import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.security.Bip39Mnemonic
+import app.lifeos.security.DelegatingStorageCipher
+import app.lifeos.security.EncryptionMeta
+import app.lifeos.security.KeyEnvelopeCrypto
+import app.lifeos.security.KeystoreMasterKeyStore
+import app.lifeos.security.WrappedDekKeyset
+import app.lifeos.security.WrappedMasterKeyPassphrase
 import app.lifeos.sync.DriveAuthManager
 import app.lifeos.sync.DriveAuthState
 import app.lifeos.sync.DriveHttpException
@@ -15,8 +26,15 @@ import app.lifeos.sync.DriveRestoreCoordinator
 import app.lifeos.sync.DriveRestoreSummary
 import app.lifeos.sync.DriveSyncCoordinator
 import app.lifeos.sync.DriveSyncScheduler
+import app.lifeos.sync.EncryptionKeyRequiredException
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +61,10 @@ data class DriveBackupUiState(
     val limitBytes: Long = DEFAULT_DRIVE_LIMIT_BYTES,
     val pendingConsentIntent: PendingIntent? = null,
     val pendingDirectConsentIntent: Intent? = null,
-    val lastRestoreSummary: DriveRestoreSummary? = null
+    val lastRestoreSummary: DriveRestoreSummary? = null,
+    val needsEncryptionUnlock: Boolean = false,
+    val hasPassphraseUnlockOption: Boolean = false,
+    val unlockFingerprintPrefix: String? = null
 ) {
     val storageUsageFraction: Float
         get() = if (limitBytes > 0L) {
@@ -59,13 +80,18 @@ data class DriveBackupUiState(
 
 @HiltViewModel
 class DriveBackupViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val authManager: DriveAuthManager,
     private val syncScheduler: DriveSyncScheduler,
     private val syncCoordinator: DriveSyncCoordinator,
     private val restoreCoordinator: DriveRestoreCoordinator,
     private val syncDao: SyncDao,
-    private val preferencesRepository: UserPreferencesRepository
+    private val preferencesRepository: UserPreferencesRepository,
+    private val keystoreMasterKeyStore: KeystoreMasterKeyStore,
+    private val delegatingStorageCipher: DelegatingStorageCipher
 ) : ViewModel() {
+
+    private val json: Json = EventEnvelope.DefaultJson
 
     private enum class PendingDriveAction {
         SYNC,
@@ -85,7 +111,10 @@ class DriveBackupViewModel @Inject constructor(
         val statusMessage: String? = null,
         val pendingConsentIntent: PendingIntent? = null,
         val pendingDirectConsentIntent: Intent? = null,
-        val lastRestoreSummary: DriveRestoreSummary? = null
+        val lastRestoreSummary: DriveRestoreSummary? = null,
+        val needsEncryptionUnlock: Boolean = false,
+        val hasPassphraseUnlockOption: Boolean = false,
+        val unlockFingerprintPrefix: String? = null
     )
 
     private val localWorkState = MutableStateFlow(
@@ -131,7 +160,10 @@ class DriveBackupViewModel @Inject constructor(
             limitBytes = effectiveLimit,
             pendingConsentIntent = work.pendingConsentIntent,
             pendingDirectConsentIntent = work.pendingDirectConsentIntent,
-            lastRestoreSummary = work.lastRestoreSummary
+            lastRestoreSummary = work.lastRestoreSummary,
+            needsEncryptionUnlock = work.needsEncryptionUnlock,
+            hasPassphraseUnlockOption = work.hasPassphraseUnlockOption,
+            unlockFingerprintPrefix = work.unlockFingerprintPrefix
         )
     }.stateIn(
         scope = viewModelScope,
@@ -300,6 +332,107 @@ class DriveBackupViewModel @Inject constructor(
         localWorkState.update { it.copy(statusMessage = null) }
     }
 
+    fun dismissEncryptionUnlockDialog() {
+        localWorkState.update {
+            it.copy(
+                needsEncryptionUnlock = false,
+                hasPassphraseUnlockOption = false,
+                unlockFingerprintPrefix = null
+            )
+        }
+    }
+
+    fun unlockAndResumeDriveRestore(secret: String, usePassphrase: Boolean) {
+        if (localWorkState.value.isBusy) return
+        val expectedFingerprint = localWorkState.value.unlockFingerprintPrefix
+
+        viewModelScope.launch {
+            localWorkState.update {
+                it.copy(isBusy = true, statusMessage = "Unlocking encryption key…")
+            }
+
+            val unlockResult = withContext(Dispatchers.IO) {
+                var masterKey: ByteArray? = null
+                var keysetBytes: ByteArray? = null
+                try {
+                    val metaDir = File(
+                        File(context.filesDir, DayMirrorRegenerator.ROOT_DIR_NAME),
+                        EncryptionMeta.META_DIR_NAME
+                    )
+                    val dekFile = File(metaDir, EncryptionMeta.FILE_DEK_KEYSET)
+                    if (!dekFile.exists()) {
+                        return@withContext Result.failure<Unit>(
+                            IllegalStateException("Missing dek_keyset.enc in backup.")
+                        )
+                    }
+
+                    masterKey = if (usePassphrase) {
+                        val passFile = File(metaDir, EncryptionMeta.FILE_MK_PASSPHRASE)
+                        if (!passFile.exists()) {
+                            return@withContext Result.failure<Unit>(
+                                IllegalStateException("Passphrase envelope not found.")
+                            )
+                        }
+                        val wrappedMk = json.decodeFromString<WrappedMasterKeyPassphrase>(
+                            passFile.readText(StandardCharsets.UTF_8)
+                        )
+                        KeyEnvelopeCrypto.unwrapMasterKeyWithPassphrase(secret, wrappedMk)
+                    } else {
+                        val wordlist = context.resources.openRawResource(R.raw.bip39_english).use {
+                            Bip39Mnemonic.loadWordlist(it)
+                        }
+                        val words = Bip39Mnemonic.parsePhrase(secret)
+                        Bip39Mnemonic.mnemonicToEntropy(words, wordlist)
+                    }
+
+                    if (!expectedFingerprint.isNullOrBlank()) {
+                        val actualFingerprint = KeyEnvelopeCrypto.masterKeyFingerprintPrefix(masterKey)
+                        if (!actualFingerprint.equals(expectedFingerprint, ignoreCase = true)) {
+                            return@withContext Result.failure<Unit>(
+                                IllegalArgumentException("Recovery key does not match backup fingerprint.")
+                            )
+                        }
+                    }
+
+                    val wrappedDek = json.decodeFromString<WrappedDekKeyset>(
+                        dekFile.readText(StandardCharsets.UTF_8)
+                    )
+                    keysetBytes = KeyEnvelopeCrypto.unwrapDekKeyset(masterKey, wrappedDek)
+
+                    keystoreMasterKeyStore.saveMasterKey(masterKey)
+                    delegatingStorageCipher.activateWithKeyset(keysetBytes)
+                    Result.success(Unit)
+                } catch (e: Exception) {
+                    Result.failure(e)
+                } finally {
+                    masterKey?.fill(0)
+                    keysetBytes?.fill(0)
+                }
+            }
+
+            unlockResult.fold(
+                onSuccess = {
+                    localWorkState.update {
+                        it.copy(
+                            needsEncryptionUnlock = false,
+                            hasPassphraseUnlockOption = false,
+                            unlockFingerprintPrefix = null
+                        )
+                    }
+                    executeRestoreInternal()
+                },
+                onFailure = { err ->
+                    localWorkState.update {
+                        it.copy(
+                            isBusy = false,
+                            statusMessage = err.message ?: "Invalid recovery secret."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     private suspend fun onAuthorizedConnected() {
         preferencesRepository.setDriveConnected(true)
         preferencesRepository.recordDriveSyncError(null)
@@ -332,6 +465,17 @@ class DriveBackupViewModel @Inject constructor(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: EncryptionKeyRequiredException) {
+            pendingAction = PendingDriveAction.RESTORE
+            localWorkState.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = "Enter your recovery key to decrypt the restored backup.",
+                    needsEncryptionUnlock = true,
+                    hasPassphraseUnlockOption = e.hasPassphraseEnvelope,
+                    unlockFingerprintPrefix = e.mkFingerprintPrefix
+                )
+            }
         } catch (e: DriveResolutionRequiredException) {
             pendingAction = PendingDriveAction.SYNC
             localWorkState.update {
@@ -379,6 +523,17 @@ class DriveBackupViewModel @Inject constructor(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: EncryptionKeyRequiredException) {
+            pendingAction = PendingDriveAction.RESTORE
+            localWorkState.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = "Enter your recovery key to decrypt the restored backup.",
+                    needsEncryptionUnlock = true,
+                    hasPassphraseUnlockOption = e.hasPassphraseEnvelope,
+                    unlockFingerprintPrefix = e.mkFingerprintPrefix
+                )
+            }
         } catch (e: DriveResolutionRequiredException) {
             pendingAction = PendingDriveAction.RESTORE
             localWorkState.update {

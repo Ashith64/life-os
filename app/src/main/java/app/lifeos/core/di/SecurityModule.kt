@@ -1,6 +1,6 @@
 package app.lifeos.core.di
 
-import app.lifeos.security.NoOpCipher
+import app.lifeos.security.DelegatingStorageCipher
 import app.lifeos.security.StorageCipher
 import dagger.Binds
 import dagger.Module
@@ -14,5 +14,5 @@ abstract class SecurityModule {
 
     @Binds
     @Singleton
-    abstract fun bindStorageCipher(impl: NoOpCipher): StorageCipher
+    abstract fun bindStorageCipher(impl: DelegatingStorageCipher): StorageCipher
 }

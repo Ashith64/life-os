@@ -53,8 +53,11 @@ import app.lifeos.core.model.EventStreams
 import app.lifeos.core.prefs.ThemeMode
 import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.security.BiometricCapability
+import androidx.compose.material.icons.rounded.EnhancedEncryption
 import app.lifeos.ui.export.DataExportScreen
 import app.lifeos.ui.export.DataExportViewModel
+import app.lifeos.ui.security.EncryptionScreen
+import app.lifeos.ui.security.EncryptionViewModel
 import app.lifeos.ui.journal.JournalQuestionsScreen
 import app.lifeos.ui.journal.JournalQuestionsViewModel
 import app.lifeos.ui.journal.JournalScreen
@@ -259,6 +262,7 @@ fun LifeOsAppShell(
                     onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
                     onOpenDataExport = { navController.navigate(NestedRoutes.DATA_EXPORT) },
+                    onOpenEncryption = { navController.navigate(NestedRoutes.ENCRYPTION) },
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
                     onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) },
                     onLockNow = onLockNow
@@ -302,6 +306,8 @@ fun LifeOsAppShell(
                     onDisconnectDrive = driveViewModel::disconnectDrive,
                     onSyncNow = driveViewModel::syncNow,
                     onRestoreFromDrive = driveViewModel::restoreFromDrive,
+                    onUnlockAndResumeRestore = driveViewModel::unlockAndResumeDriveRestore,
+                    onDismissEncryptionUnlock = driveViewModel::dismissEncryptionUnlockDialog,
                     onDismissStatusMessage = driveViewModel::clearStatusMessage,
                     onBack = { navController.popBackStack() }
                 )
@@ -367,6 +373,22 @@ fun LifeOsAppShell(
                     onSelectDate = websitesViewModel::selectDate,
                     onResumeCheck = websitesViewModel::onResumeCheck,
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(NestedRoutes.ENCRYPTION) {
+                val encryptionViewModel: EncryptionViewModel = hiltViewModel()
+                val encryptionState by encryptionViewModel.uiState.collectAsStateWithLifecycle()
+                EncryptionScreen(
+                    uiState = encryptionState,
+                    onBeginSetupWizard = encryptionViewModel::beginSetupWizard,
+                    onProceedToWordConfirmation = encryptionViewModel::proceedToWordConfirmation,
+                    onCancelSetupWizard = encryptionViewModel::cancelSetupWizard,
+                    onConfirmAndStartMigration = encryptionViewModel::confirmAndStartMigration,
+                    onResumePendingMigration = encryptionViewModel::resumePendingMigration,
+                    onStartRollback = encryptionViewModel::startRollback,
+                    onSetOrUpdatePassphrase = encryptionViewModel::setOrUpdatePassphrase,
+                    onClearMessages = encryptionViewModel::clearMessages,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -441,6 +463,7 @@ private fun MoreTabScreen(
     onOpenJournalQuestions: () -> Unit,
     onOpenDriveBackup: () -> Unit,
     onOpenDataExport: () -> Unit,
+    onOpenEncryption: () -> Unit = {},
     onOpenSetupHealth: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onLockNow: () -> Unit
@@ -763,6 +786,15 @@ private fun MoreTabScreen(
                     subtitle = "Export ZIP/CSV/JSONL archives or restore from backup",
                     shape = LifeOsGroupedShapes.VerticalMiddle,
                     onClick = onOpenDataExport
+                )
+            }
+            item(key = "tile_encryption") {
+                GroupedActionTile(
+                    icon = Icons.Rounded.EnhancedEncryption,
+                    title = "Encryption & Recovery",
+                    subtitle = "Tink keyset encryption, 24-word phrase, and rollback",
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    onClick = onOpenEncryption
                 )
             }
             item(key = "tile_setup_health") {

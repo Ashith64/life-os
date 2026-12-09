@@ -59,5 +59,5 @@ Done when: each spike has a written result (`works`, `partly works`, `fails`) in
 ### Phase 7: Websites and extras (Status: Done)
 - Browser `AccessibilityService` (`findAccessibilityNodeInfosByViewId` with per-browser config map, debounce/throttle, skip password nodes, `url_unavailable`, best-effort incognito), Websites tab, `NotificationListener` (counts only), daily steps, per-stream on/off switches, rollups & export updates.
 
-### Phase 8: Encryption, recovery and release hardening (Status: Not started)
+### Phase 8: Encryption, recovery and release hardening (Status: Done)
 - Replace `NoOpCipher` with Tink `StorageCipher`, 256-bit master key + 24-word BIP-39 recovery phrase + Argon2id/scrypt passphrase wrapper, encrypted `StreamingAead` keyset in `LifeLog/_meta`, resumable migration + rollback, new-phone restore flow, Python `tink-py` disaster-recovery script + cross-language test vectors, R8 release build signed with backed-up keystore.

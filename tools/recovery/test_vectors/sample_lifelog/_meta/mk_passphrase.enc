@@ -1,0 +1,1 @@
+{"version":1,"kdf":"scrypt","kdf_params":{"n":32768,"r":8,"p":1,"dk_len":32},"salt_b64":"8dL0l4PV1UqDtBojGYvItg==","alg":"AES-256-GCM","aad":"lifeos-mk-passphrase-v1","iv_b64":"HL9pvkvklIrTFQLE","ciphertext_b64":"9sLbjeHKVyOn17DjHq5YgzUJKOxKj0KE+pdPM22J/I9IxaTc7pvXjtxk05X/7oUC"}

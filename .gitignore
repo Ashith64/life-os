@@ -17,5 +17,10 @@ local.properties
 *.key
 google-services.json
 secrets.properties
+keystore.properties
 .env
 .env.*
+
+# Python recovery tooling artifacts
+__pycache__/
+.venv/
