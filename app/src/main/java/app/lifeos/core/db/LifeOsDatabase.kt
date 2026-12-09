@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import app.lifeos.core.db.dao.DiagnosticsDao
 import app.lifeos.core.db.dao.EventDao
+import app.lifeos.core.db.dao.TaskDao
 import app.lifeos.core.db.entity.AttachmentEntity
 import app.lifeos.core.db.entity.DailyRollupEntity
 import app.lifeos.core.db.entity.EventEntity
@@ -36,6 +37,8 @@ abstract class LifeOsDatabase : RoomDatabase() {
     abstract fun eventDao(): EventDao
 
     abstract fun diagnosticsDao(): DiagnosticsDao
+
+    abstract fun taskDao(): TaskDao
 
     companion object {
         const val DATABASE_NAME = "life_os.db"

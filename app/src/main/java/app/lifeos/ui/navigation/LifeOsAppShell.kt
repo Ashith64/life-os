@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QueryStats
@@ -50,6 +51,8 @@ import app.lifeos.security.BiometricCapability
 import app.lifeos.ui.settings.DiagnosticsScreen
 import app.lifeos.ui.settings.DiagnosticsViewModel
 import app.lifeos.ui.settings.SetupHealthScreen
+import app.lifeos.ui.tasks.TaskTemplatesScreen
+import app.lifeos.ui.tasks.TaskTemplatesViewModel
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
 
@@ -144,9 +147,23 @@ fun LifeOsAppShell(
                     onSelectDayCutoffHour = onSelectDayCutoffHour,
                     onSelectThemeMode = onSelectThemeMode,
                     onToggleAmoledDark = onToggleAmoledDark,
+                    onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
                     onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) },
                     onLockNow = onLockNow
+                )
+            }
+            composable(NestedRoutes.TASK_TEMPLATES) {
+                val templatesViewModel: TaskTemplatesViewModel = hiltViewModel()
+                val templatesState by templatesViewModel.uiState.collectAsStateWithLifecycle()
+                TaskTemplatesScreen(
+                    uiState = templatesState,
+                    onCreateTemplate = templatesViewModel::createTemplate,
+                    onUpdateTemplate = templatesViewModel::updateTemplate,
+                    onSetArchived = templatesViewModel::setArchived,
+                    onMoveTemplate = templatesViewModel::moveTemplate,
+                    onToggleShowArchived = templatesViewModel::setShowArchived,
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable(NestedRoutes.SETUP_HEALTH) {
@@ -227,6 +244,7 @@ private fun MoreTabScreen(
     onSelectDayCutoffHour: (Int) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleAmoledDark: (Boolean) -> Unit,
+    onOpenTaskTemplates: () -> Unit,
     onOpenSetupHealth: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onLockNow: () -> Unit
@@ -253,12 +271,30 @@ private fun MoreTabScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
         ) {
+            item(key = "section_planning") {
+                Text(
+                    text = "PLANNING",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp, start = 4.dp)
+                )
+            }
+            item(key = "tile_task_templates") {
+                GroupedActionTile(
+                    icon = Icons.Rounded.Checklist,
+                    title = "Task Templates",
+                    subtitle = "Manage recurring daily and weekday default tasks",
+                    shape = LifeOsGroupedShapes.SingleItem,
+                    onClick = onOpenTaskTemplates
+                )
+            }
+
             item(key = "section_preferences") {
                 Text(
                     text = "PREFERENCES",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp, start = 4.dp)
+                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp, start = 4.dp)
                 )
             }
 

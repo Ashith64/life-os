@@ -5,6 +5,7 @@ import androidx.room.Room
 import app.lifeos.core.db.LifeOsDatabase
 import app.lifeos.core.db.dao.DiagnosticsDao
 import app.lifeos.core.db.dao.EventDao
+import app.lifeos.core.db.dao.TaskDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -34,4 +35,7 @@ object DatabaseModule {
 
     @Provides
     fun provideDiagnosticsDao(database: LifeOsDatabase): DiagnosticsDao = database.diagnosticsDao()
+
+    @Provides
+    fun provideTaskDao(database: LifeOsDatabase): TaskDao = database.taskDao()
 }
