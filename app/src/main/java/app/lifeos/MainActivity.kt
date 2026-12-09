@@ -1,5 +1,6 @@
 package app.lifeos
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -9,10 +10,13 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.core.prefs.ThemeMode
+import app.lifeos.features.sleep.SleepNotificationHelper
 import app.lifeos.security.BiometricAuthHelper
 import app.lifeos.ui.lock.LockScreen
 import app.lifeos.ui.lock.LockViewModel
@@ -31,6 +35,7 @@ class MainActivity : FragmentActivity() {
     private val lockViewModel: LockViewModel by viewModels()
     private val moreViewModel: MoreViewModel by viewModels()
     private var isPromptShowing: Boolean = false
+    private var pendingEditSleepDate by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +43,7 @@ class MainActivity : FragmentActivity() {
         // Enforce FLAG_SECURE before any UI renders (blocks screenshots & Recents previews).
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
+        extractEditSleepDate(intent)
 
         setContent {
             val lockUiState by lockViewModel.uiState.collectAsStateWithLifecycle()
@@ -80,11 +86,21 @@ class MainActivity : FragmentActivity() {
                         onSelectDayCutoffHour = moreViewModel::setDayCutoffHour,
                         onSelectThemeMode = moreViewModel::setThemeMode,
                         onToggleAmoledDark = moreViewModel::setAmoledDark,
+                        onSelectSleepMorningTime = moreViewModel::setSleepMorningTime,
+                        onSelectSleepMiddayTime = moreViewModel::setSleepMiddayTime,
+                        pendingEditSleepDate = pendingEditSleepDate,
+                        onConsumeEditSleepDate = { pendingEditSleepDate = null },
                         onLockNow = lockViewModel::onManualLock
                     )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractEditSleepDate(intent)
     }
 
     override fun onStart() {
@@ -106,6 +122,14 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         isPromptShowing = false
         super.onDestroy()
+    }
+
+    private fun extractEditSleepDate(intent: Intent?) {
+        val date = intent?.getStringExtra(SleepNotificationHelper.EXTRA_EDIT_SLEEP_DATE)
+        if (!date.isNullOrBlank()) {
+            pendingEditSleepDate = date
+            intent.removeExtra(SleepNotificationHelper.EXTRA_EDIT_SLEEP_DATE)
+        }
     }
 
     private fun launchBiometricPrompt() {

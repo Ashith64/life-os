@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,12 +61,20 @@ import app.lifeos.ui.settings.DiagnosticsViewModel
 import app.lifeos.ui.settings.SetupHealthScreen
 import app.lifeos.ui.settings.UsageDebugScreen
 import app.lifeos.ui.settings.UsageDebugViewModel
+import app.lifeos.ui.sleep.SleepScreen
+import app.lifeos.ui.sleep.SleepViewModel
 import app.lifeos.ui.tasks.TaskTemplatesScreen
 import app.lifeos.ui.tasks.TaskTemplatesViewModel
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
 import app.lifeos.ui.today.TodayScreen
 import app.lifeos.ui.today.TodayViewModel
+
+private data class TimePreset(
+    val hour: Int,
+    val minute: Int,
+    val label: String
+)
 
 @Composable
 fun LifeOsAppShell(
@@ -74,6 +83,10 @@ fun LifeOsAppShell(
     onSelectDayCutoffHour: (Int) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleAmoledDark: (Boolean) -> Unit,
+    onSelectSleepMorningTime: (Int, Int) -> Unit,
+    onSelectSleepMiddayTime: (Int, Int) -> Unit,
+    pendingEditSleepDate: String?,
+    onConsumeEditSleepDate: () -> Unit,
     onLockNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -82,6 +95,18 @@ fun LifeOsAppShell(
     val currentDestination = navBackStackEntry?.destination
     val isTopLevel = TopLevelTab.entries.any { tab ->
         currentDestination?.hierarchy?.any { it.route == tab.route } == true
+    }
+
+    LaunchedEffect(pendingEditSleepDate) {
+        if (!pendingEditSleepDate.isNullOrBlank()) {
+            navController.navigate(TopLevelTab.SLEEP.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
     }
 
     Scaffold(
@@ -144,9 +169,25 @@ fun LifeOsAppShell(
                 )
             }
             composable(TopLevelTab.SLEEP.route) {
-                TabPlaceholderScreen(
-                    title = "Sleep",
-                    subtitle = "Passive sleep estimates, weekly trends, and verification will live here."
+                val sleepViewModel: SleepViewModel = hiltViewModel()
+                val sleepState by sleepViewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(pendingEditSleepDate) {
+                    if (!pendingEditSleepDate.isNullOrBlank()) {
+                        sleepViewModel.openEditorForDate(pendingEditSleepDate)
+                        onConsumeEditSleepDate()
+                    }
+                }
+
+                SleepScreen(
+                    uiState = sleepState,
+                    onSelectDate = sleepViewModel::selectDate,
+                    onRefreshToday = sleepViewModel::refreshTodaySleep,
+                    onConfirmNight = sleepViewModel::confirmNight,
+                    onOpenEditor = sleepViewModel::openEditor,
+                    onOpenEditorForDate = sleepViewModel::openEditorForDate,
+                    onDismissEditor = sleepViewModel::dismissEditor,
+                    onSaveEdit = sleepViewModel::saveEdit
                 )
             }
             composable(TopLevelTab.SCREEN.route) {
@@ -184,6 +225,8 @@ fun LifeOsAppShell(
                     onSelectDayCutoffHour = onSelectDayCutoffHour,
                     onSelectThemeMode = onSelectThemeMode,
                     onToggleAmoledDark = onToggleAmoledDark,
+                    onSelectSleepMorningTime = onSelectSleepMorningTime,
+                    onSelectSleepMiddayTime = onSelectSleepMiddayTime,
                     onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
                     onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
@@ -305,6 +348,8 @@ private fun MoreTabScreen(
     onSelectDayCutoffHour: (Int) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleAmoledDark: (Boolean) -> Unit,
+    onSelectSleepMorningTime: (Int, Int) -> Unit,
+    onSelectSleepMiddayTime: (Int, Int) -> Unit,
     onOpenTaskTemplates: () -> Unit,
     onOpenJournalQuestions: () -> Unit,
     onOpenSetupHealth: () -> Unit,
@@ -312,6 +357,16 @@ private fun MoreTabScreen(
     onLockNow: () -> Unit
 ) {
     val cutoffPresets = listOf(0, 1, 2, 3, 4, 5, 6)
+    val morningPresets = listOf(
+        TimePreset(7, 0, "07:00"),
+        TimePreset(8, 0, "08:00"),
+        TimePreset(9, 0, "09:00")
+    )
+    val middayPresets = listOf(
+        TimePreset(12, 0, "12:00"),
+        TimePreset(12, 30, "12:30"),
+        TimePreset(13, 30, "13:30")
+    )
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -401,6 +456,56 @@ private fun MoreTabScreen(
                                     selected = preferences.dayCutoffHour == hour,
                                     onClick = { onSelectDayCutoffHour(hour) },
                                     label = { Text(UserPreferences.formatCutoffHour(hour)) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "pref_sleep_prompts") {
+                Surface(
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                            vertical = LifeOsDimens.ListTileVerticalPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Sleep Prompt (${preferences.formattedSleepMorningTime}) & Reminder (${preferences.formattedSleepMiddayTime})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            morningPresets.forEach { preset ->
+                                val selected = preferences.sleepMorningHour == preset.hour &&
+                                    preferences.sleepMorningMinute == preset.minute
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectSleepMorningTime(preset.hour, preset.minute) },
+                                    label = { Text(preset.label) }
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            middayPresets.forEach { preset ->
+                                val selected = preferences.sleepMiddayHour == preset.hour &&
+                                    preferences.sleepMiddayMinute == preset.minute
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectSleepMiddayTime(preset.hour, preset.minute) },
+                                    label = { Text(preset.label) }
                                 )
                             }
                         }
