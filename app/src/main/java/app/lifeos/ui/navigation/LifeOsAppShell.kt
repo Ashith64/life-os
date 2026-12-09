@@ -334,6 +334,7 @@ fun LifeOsAppShell(
                     biometricCapability = biometricCapability,
                     driveConnected = userPreferences.driveConnected,
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
+                    onOpenEncryption = { navController.navigate(NestedRoutes.ENCRYPTION) },
                     onBack = { navController.popBackStack() }
                 )
             }

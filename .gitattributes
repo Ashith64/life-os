@@ -1,0 +1,3 @@
+tools/recovery/test_vectors/expected_plain/** text eol=lf
+tools/recovery/test_vectors/sample_lifelog/days/** binary
+tools/recovery/test_vectors/sample_lifelog/_meta/** text eol=lf

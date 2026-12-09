@@ -155,80 +155,92 @@ class ExportRepository @Inject constructor(
         startDate: String?,
         endDate: String?,
         includeMedia: Boolean
-    ): List<ExportFileSource> {
-        val rootDir = lifeLogRootDir
-        if (!rootDir.exists() || !rootDir.isDirectory) {
-            return emptyList()
-        }
+    ): List<ExportFileSource> = collectArchiveFiles(
+        rootDir = lifeLogRootDir,
+        storageCipher = storageCipher,
+        startDate = startDate,
+        endDate = endDate,
+        includeMedia = includeMedia
+    )
 
-        val rootPath = rootDir.toPath().toAbsolutePath().normalize()
-        val files = mutableListOf<ExportFileSource>()
-
-        rootDir.walkTopDown()
-            .filter { file ->
-                file.isFile &&
-                    !file.name.startsWith('.') &&
-                    !file.name.endsWith(".tmp")
-            }
-            .forEach { file ->
-                val relPath = rootPath
-                    .relativize(file.toPath().toAbsolutePath().normalize())
-                    .toString()
-                    .replace('\\', '/')
-
-                val isDayPath = relPath.startsWith("days/")
-                val dateSegment = if (isDayPath) {
-                    relPath.removePrefix("days/").substringBefore('/')
-                } else {
-                    null
-                }
-
-                if (dateSegment != null && DATE_REGEX.matches(dateSegment)) {
-                    if (startDate != null && dateSegment < startDate) return@forEach
-                    if (endDate != null && dateSegment > endDate) return@forEach
-                }
-
-                val isMediaFile = relPath.contains("/media/") || relPath.startsWith("media/")
-                if (isMediaFile && !includeMedia) {
-                    return@forEach
-                }
-
-                val archivePath = if (isMediaFile) {
-                    val mediaMatch = DAY_MEDIA_REGEX.matchEntire(relPath)
-                    if (mediaMatch != null) {
-                        val day = mediaMatch.groupValues[1]
-                        val mediaRel = mediaMatch.groupValues[2]
-                        "$MEDIA_DIR_PREFIX/$day/$mediaRel"
-                    } else if (relPath.startsWith("$MEDIA_DIR_PREFIX/")) {
-                        relPath
-                    } else {
-                        "$MEDIA_DIR_PREFIX/$relPath"
-                    }
-                } else {
-                    "${LifeOsExporter.LIFELOG_DIR_PREFIX}/$relPath"
-                }
-
-                val aadBytes = relPath.toByteArray(StandardCharsets.UTF_8)
-                files.add(
-                    ExportFileSource(
-                        archivePath = archivePath,
-                        relativeEncryptedPath = relPath,
-                        openDecryptedStream = {
-                            storageCipher.wrapInputStream(
-                                file.inputStream().buffered(),
-                                aadBytes
-                            )
-                        }
-                    )
-                )
-            }
-
-        return files.sortedBy { it.archivePath }
-    }
-
-    private companion object {
+    internal companion object {
         const val MEDIA_DIR_PREFIX = "media"
+        const val DAYS_DIR_PREFIX = "days/"
         val DATE_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
         val DAY_MEDIA_REGEX = Regex("""^days/(\d{4}-\d{2}-\d{2})/media/(.+)$""")
+
+        internal fun collectArchiveFiles(
+            rootDir: File,
+            storageCipher: StorageCipher,
+            startDate: String?,
+            endDate: String?,
+            includeMedia: Boolean
+        ): List<ExportFileSource> {
+            if (!rootDir.exists() || !rootDir.isDirectory) {
+                return emptyList()
+            }
+
+            val rootPath = rootDir.toPath().toAbsolutePath().normalize()
+            val files = mutableListOf<ExportFileSource>()
+
+            rootDir.walkTopDown()
+                .filter { file ->
+                    file.isFile &&
+                        !file.name.startsWith('.') &&
+                        !file.name.endsWith(".tmp")
+                }
+                .forEach { file ->
+                    val relPath = rootPath
+                        .relativize(file.toPath().toAbsolutePath().normalize())
+                        .toString()
+                        .replace('\\', '/')
+
+                    // Only export day mirror files (and their media/ subdirectories);
+                    // never read _meta/ key material through StorageCipher.
+                    if (!relPath.startsWith(DAYS_DIR_PREFIX)) {
+                        return@forEach
+                    }
+
+                    val dateSegment = relPath.removePrefix(DAYS_DIR_PREFIX).substringBefore('/')
+                    if (DATE_REGEX.matches(dateSegment)) {
+                        if (startDate != null && dateSegment < startDate) return@forEach
+                        if (endDate != null && dateSegment > endDate) return@forEach
+                    }
+
+                    val isMediaFile = relPath.contains("/media/")
+                    if (isMediaFile && !includeMedia) {
+                        return@forEach
+                    }
+
+                    val archivePath = if (isMediaFile) {
+                        val mediaMatch = DAY_MEDIA_REGEX.matchEntire(relPath)
+                        if (mediaMatch != null) {
+                            val day = mediaMatch.groupValues[1]
+                            val mediaRel = mediaMatch.groupValues[2]
+                            "$MEDIA_DIR_PREFIX/$day/$mediaRel"
+                        } else {
+                            "$MEDIA_DIR_PREFIX/$relPath"
+                        }
+                    } else {
+                        "${LifeOsExporter.LIFELOG_DIR_PREFIX}/$relPath"
+                    }
+
+                    val aadBytes = relPath.toByteArray(StandardCharsets.UTF_8)
+                    files.add(
+                        ExportFileSource(
+                            archivePath = archivePath,
+                            relativeEncryptedPath = relPath,
+                            openDecryptedStream = {
+                                storageCipher.wrapInputStream(
+                                    file.inputStream().buffered(),
+                                    aadBytes
+                                )
+                            }
+                        )
+                    )
+                }
+
+            return files.sortedBy { it.archivePath }
+        }
     }
 }

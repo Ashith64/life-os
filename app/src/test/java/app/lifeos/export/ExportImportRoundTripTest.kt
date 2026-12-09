@@ -13,7 +13,9 @@ import app.lifeos.core.rollups.AppUsageSummary
 import app.lifeos.core.rollups.DailyRollupMetrics
 import app.lifeos.core.rollups.DomainVisitSummary
 import app.lifeos.core.tasks.TaskStatus
+import app.lifeos.security.KeyEnvelopeCrypto
 import app.lifeos.security.StorageCipher
+import app.lifeos.security.TinkStorageCipher
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -677,5 +679,111 @@ class ExportImportRoundTripTest {
             val mask = computeMask(aad)
             return ByteArray(bytes.size) { i -> (bytes[i].toInt() xor mask).toByte() }
         }
+    }
+
+    @Test
+    fun encryptedFullZipExport_skipsMetaFiles_andImporterRejectsMetaOverwrite() = runBlocking {
+        val keysetBytes = KeyEnvelopeCrypto.generateStreamingAeadKeysetBytes()
+        val tinkCipher = TinkStorageCipher(KeyEnvelopeCrypto.parseStreamingAeadKeyset(keysetBytes))
+
+        val lifeLogRoot = tempFolder.newFolder("LifeLog")
+        val metaDir = File(lifeLogRoot, "_meta").apply { mkdirs() }
+        // Plaintext/non-DEK files in _meta/ would crash TinkStorageCipher if read as day files
+        File(metaDir, "encryption_meta.json").writeText("""{"migration_state":"ENCRYPTED"}""", StandardCharsets.UTF_8)
+        File(metaDir, "dek_keyset.enc").writeText("""{"ciphertext_b64":"not-tink-streaming"}""", StandardCharsets.UTF_8)
+        File(metaDir, "mk_passphrase.enc").writeText("""{"kdf":"scrypt"}""", StandardCharsets.UTF_8)
+
+        val date = "2026-12-09"
+        val dayWriter = DayFileWriter(rootDir = lifeLogRoot, cipher = tinkCipher, json = json)
+        dayWriter.writeDay(
+            DaySnapshot(
+                localDate = date,
+                tasksJson = """{"schema_version":1,"local_date":"$date","tasks":[]}"""
+            )
+        )
+        val mediaRelPath = "days/$date/media/photo_120000_abcd1234.webp"
+        val mediaFile = File(lifeLogRoot, mediaRelPath).apply { parentFile?.mkdirs() }
+        val plainMedia = "fake-webp-bytes".toByteArray(StandardCharsets.UTF_8)
+        mediaFile.writeBytes(tinkCipher.encrypt(plainMedia, mediaRelPath.toByteArray(StandardCharsets.UTF_8)))
+
+        val archiveFiles = ExportRepository.collectArchiveFiles(
+            rootDir = lifeLogRoot,
+            storageCipher = tinkCipher,
+            startDate = null,
+            endDate = null,
+            includeMedia = true
+        )
+
+        assertTrue(archiveFiles.none { it.relativeEncryptedPath.startsWith("_meta") })
+        assertEquals(
+            setOf("LifeLog/days/$date/tasks.json", "media/$date/photo_120000_abcd1234.webp"),
+            archiveFiles.map { it.archivePath }.toSet()
+        )
+
+        val dataSource = object : ExportDataSource {
+            override suspend fun getEventsPage(startDate: String?, endDate: String?, limit: Int, offset: Int) = emptyList<EventEntity>()
+            override suspend fun getDailyRollupsPage(startDate: String?, endDate: String?, limit: Int, offset: Int) = emptyList<DailyRollupEntity>()
+            override suspend fun getTaskInstancesPage(startDate: String?, endDate: String?, limit: Int, offset: Int) = emptyList<TaskInstanceEntity>()
+            override suspend fun getSleepNightsPage(startDate: String?, endDate: String?, limit: Int, offset: Int) = emptyList<SleepNightEntity>()
+            override suspend fun getJournalEntriesPage(startDate: String?, endDate: String?, limit: Int, offset: Int) = emptyList<JournalEntryEntity>()
+            override fun listArchiveFiles(startDate: String?, endDate: String?, includeMedia: Boolean) = archiveFiles
+        }
+
+        val zipOut = ByteArrayOutputStream()
+        val exportResult = LifeOsExporter(json = json).export(
+            request = ExportRequest(format = ExportFormat.FULL_ZIP, includeMedia = true),
+            output = zipOut,
+            dataSource = dataSource,
+            appVersion = "0.1.0-alpha01",
+            exportedAtMs = 1_765_320_000_000L
+        )
+
+        val exportedPaths = exportResult.manifest.files.map { it.path }.toSet()
+        assertTrue(LifeOsExporter.FILE_DATA_DICTIONARY in exportedPaths)
+        assertTrue("LifeLog/days/$date/tasks.json" in exportedPaths)
+        assertTrue("media/$date/photo_120000_abcd1234.webp" in exportedPaths)
+        assertFalse(exportedPaths.any { it.contains("_meta") })
+
+        // Verify importer rejects _meta/ paths directly and during ZIP import
+        val importer = LifeOsImporter(json = json)
+        assertEquals(null, importer.mapArchivePathToEncryptedRelativePath("LifeLog/_meta/encryption_meta.json"))
+        assertEquals(null, importer.mapArchivePathToEncryptedRelativePath("LifeLog/_meta/dek_keyset.enc"))
+
+        val maliciousPayload = """{"migration_state":"UNENCRYPTED"}""".toByteArray(StandardCharsets.UTF_8)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(maliciousPayload)
+            .joinToString("") { "%02x".format(it) }
+        val maliciousManifest = ExportManifest(
+            schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+            appVersion = "0.1.0-alpha01",
+            exportedAtMs = 1_765_320_000_000L,
+            format = ExportFormat.FULL_ZIP.name,
+            includeMedia = false,
+            files = listOf(
+                ExportManifestEntry(
+                    path = "LifeLog/_meta/encryption_meta.json",
+                    sha256 = digest,
+                    byteSize = maliciousPayload.size.toLong()
+                )
+            )
+        )
+        val craftedZip = ByteArrayOutputStream()
+        ZipOutputStream(craftedZip).use { zos ->
+            zos.putNextEntry(ZipEntry("LifeLog/_meta/encryption_meta.json"))
+            zos.write(maliciousPayload)
+            zos.closeEntry()
+            zos.putNextEntry(ZipEntry(LifeOsExporter.FILE_MANIFEST_JSON))
+            zos.write(json.encodeToString(maliciousManifest).toByteArray(StandardCharsets.UTF_8))
+            zos.closeEntry()
+        }
+
+        val target = InMemoryImportTarget(cipher = tinkCipher, mode = ImportMode.MERGE_SKIP_EXISTING)
+        val importResult = importer.importZip(
+            openZipStream = { ByteArrayInputStream(craftedZip.toByteArray()) },
+            mode = ImportMode.MERGE_SKIP_EXISTING,
+            target = target
+        )
+        assertTrue(importResult.success)
+        assertEquals(0, importResult.restoredFiles)
+        assertFalse(target.encryptedFiles.keys.any { it.startsWith("_meta") })
     }
 }

@@ -962,7 +962,11 @@ class LifeOsImporter(
         val lifelogPrefix = "${LifeOsExporter.LIFELOG_DIR_PREFIX}/"
         if (archivePath.startsWith(lifelogPrefix)) {
             val rel = archivePath.removePrefix(lifelogPrefix)
-            return normalizeSafeArchivePath(rel)
+            val normalized = normalizeSafeArchivePath(rel) ?: return null
+            if (normalized == "_meta" || normalized.startsWith("_meta/")) {
+                return null
+            }
+            return normalized
         }
         val datedMediaMatch = ARCHIVE_DATED_MEDIA_REGEX.matchEntire(archivePath)
         if (datedMediaMatch != null) {

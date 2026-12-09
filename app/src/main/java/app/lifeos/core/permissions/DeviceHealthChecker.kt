@@ -18,6 +18,11 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.lifeos.collectors.web.WebAccessibilityService
+import app.lifeos.core.files.DayMirrorRegenerator
+import app.lifeos.core.model.EventEnvelope
+import app.lifeos.security.EncryptionMeta
+import java.io.File
+import java.nio.charset.StandardCharsets
 
 data class DeviceHealthStatus(
     val hasUsageAccess: Boolean = false,
@@ -26,7 +31,8 @@ data class DeviceHealthStatus(
     val hasPostNotifications: Boolean = false,
     val isAccessibilityServiceEnabled: Boolean = false,
     val isNotificationListenerEnabled: Boolean = false,
-    val hasStepCounterSensor: Boolean = false
+    val hasStepCounterSensor: Boolean = false,
+    val isEncryptionEnabled: Boolean = false
 )
 
 object DeviceHealthChecker {
@@ -40,8 +46,25 @@ object DeviceHealthChecker {
             hasPostNotifications = hasPostNotifications(appContext),
             isAccessibilityServiceEnabled = isAccessibilityServiceEnabled(appContext),
             isNotificationListenerEnabled = isNotificationListenerEnabled(appContext),
-            hasStepCounterSensor = hasStepCounterSensor(appContext)
+            hasStepCounterSensor = hasStepCounterSensor(appContext),
+            isEncryptionEnabled = isEncryptionEnabled(appContext)
         )
+    }
+
+    fun isEncryptionEnabled(context: Context): Boolean {
+        val metaDir = File(
+            File(context.filesDir, DayMirrorRegenerator.ROOT_DIR_NAME),
+            EncryptionMeta.META_DIR_NAME
+        )
+        val metaFile = File(metaDir, EncryptionMeta.FILE_ENCRYPTION_META)
+        val dekFile = File(metaDir, EncryptionMeta.FILE_DEK_KEYSET)
+        if (!metaFile.exists() || !dekFile.exists()) return false
+        val meta = runCatching {
+            EventEnvelope.DefaultJson.decodeFromString<EncryptionMeta>(
+                metaFile.readText(StandardCharsets.UTF_8)
+            )
+        }.getOrNull() ?: return false
+        return meta.migrationState == EncryptionMeta.STATE_ENCRYPTED
     }
 
     fun hasUsageAccess(context: Context): Boolean {
