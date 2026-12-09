@@ -17,5 +17,5 @@ Record each spike's outcome (`works`, `partly works`, `fails`), key measurements
 - **Spike C (URL reader):** Pending
 - **Spike D (Drive):** Pending
 - **Spike E (Background reliability):** Pending
-- **Spike F (Biometric):** Pending
+- **Spike F (Biometric):** `works` — Tested on Samsung M35 5G (`user 0`, One UI). `BiometricPrompt` with `BIOMETRIC_STRONG or DEVICE_CREDENTIAL` unlocked via fingerprint and device PIN fallback cleanly, `WindowManager.LayoutParams.FLAG_SECURE` blocked hardware screenshots and hid the Recents preview when enabled, and `5s`/background re-lock + rotation checks passed.
 - **Optional Spike G (UI reference):** Pending
