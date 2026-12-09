@@ -1,12 +1,16 @@
 package app.lifeos.ui.journal
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.lifeos.core.db.entity.AttachmentEntity
 import app.lifeos.core.db.entity.JournalQuestionEntity
 import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.journal.JournalAnswerCodec
 import app.lifeos.core.journal.JournalAnswerSnapshot
 import app.lifeos.core.journal.JournalRepository
+import app.lifeos.core.media.AttachmentPreviewManager
+import app.lifeos.core.media.MediaCompressionWorker
 import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.time.DayCutoff
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,9 +21,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,6 +47,8 @@ data class JournalUiState(
     val historicalAnswers: List<HistoricalAnswerItem> = emptyList(),
     val freeText: String = "",
     val mood: Int? = null,
+    val attachments: List<AttachmentEntity> = emptyList(),
+    val previewFiles: Map<Long, File> = emptyMap(),
     val isSaving: Boolean = false,
     val statusMessage: String? = null
 ) {
@@ -61,12 +70,14 @@ private data class JournalDraftState(
 class JournalViewModel @Inject constructor(
     private val journalRepository: JournalRepository,
     private val preferencesRepository: UserPreferencesRepository,
-    private val dayMirrorRegenerator: DayMirrorRegenerator
+    private val dayMirrorRegenerator: DayMirrorRegenerator,
+    private val attachmentPreviewManager: AttachmentPreviewManager
 ) : ViewModel() {
 
     private val todayDateFlow = MutableStateFlow("")
     private val selectedDateFlow = MutableStateFlow("")
     private val draftFlow = MutableStateFlow(JournalDraftState())
+    private val previewFilesFlow = MutableStateFlow<Map<Long, File>>(emptyMap())
 
     init {
         viewModelScope.launch {
@@ -79,12 +90,28 @@ class JournalViewModel @Inject constructor(
 
     val uiState: StateFlow<JournalUiState> = selectedDateFlow
         .flatMapLatest { selectedDate ->
+            val entryFlow = journalRepository.observeEntryForDate(selectedDate)
+            val attachmentsFlow = entryFlow
+                .flatMapLatest { entry ->
+                    if (entry == null) {
+                        flowOf(emptyList())
+                    } else {
+                        journalRepository.observeAttachmentsForEntry(entry.id)
+                    }
+                }
+                .onEach { attachments ->
+                    materializePreviews(attachments)
+                }
+
             combine(
                 journalRepository.observeActiveQuestions(),
-                journalRepository.observeEntryForDate(selectedDate),
-                todayDateFlow,
-                draftFlow
-            ) { activeQuestions, savedEntry, todayDate, draft ->
+                entryFlow,
+                attachmentsFlow,
+                combine(todayDateFlow, draftFlow, previewFilesFlow) { today, draft, previews ->
+                    Triple(today, draft, previews)
+                }
+            ) { activeQuestions, savedEntry, attachments, meta ->
+                val (todayDate, draft, previewFiles) = meta
                 val activeIds = activeQuestions.mapTo(mutableSetOf()) { it.id.toString() }
                 val savedSnapshots: Map<String, JournalAnswerSnapshot> = savedEntry?.let {
                     JournalAnswerCodec.decode(it.answers)
@@ -110,6 +137,8 @@ class JournalViewModel @Inject constructor(
                     historicalAnswers = historicalAnswers,
                     freeText = draft.freeText,
                     mood = draft.mood,
+                    attachments = attachments,
+                    previewFiles = previewFiles,
                     isSaving = draft.isSaving,
                     statusMessage = draft.statusMessage
                 )
@@ -196,6 +225,93 @@ class JournalViewModel @Inject constructor(
                     isSaving = false,
                     statusMessage = "Saved for $date"
                 )
+            }
+        }
+    }
+
+    fun onMediaPicked(uri: Uri, mimeType: String?) {
+        val date = selectedDateFlow.value
+        if (date.isEmpty()) return
+
+        val kind = when {
+            mimeType?.startsWith("video/") == true -> MediaCompressionWorker.KIND_VIDEO
+            else -> MediaCompressionWorker.KIND_PHOTO
+        }
+
+        viewModelScope.launch {
+            val entryId = journalRepository.ensureEntryForDate(date)
+            attachmentPreviewManager.enqueueCompression(
+                localDate = date,
+                entryId = entryId,
+                sourceUri = uri,
+                kind = kind,
+                displayName = null,
+                mimeType = mimeType
+            )
+            draftFlow.update {
+                it.copy(statusMessage = "Compressing media in background...")
+            }
+        }
+    }
+
+    fun onFilePicked(uri: Uri, displayName: String?, mimeType: String?) {
+        val date = selectedDateFlow.value
+        if (date.isEmpty()) return
+
+        viewModelScope.launch {
+            val entryId = journalRepository.ensureEntryForDate(date)
+            attachmentPreviewManager.enqueueCompression(
+                localDate = date,
+                entryId = entryId,
+                sourceUri = uri,
+                kind = MediaCompressionWorker.KIND_FILE,
+                displayName = displayName,
+                mimeType = mimeType
+            )
+            draftFlow.update {
+                it.copy(statusMessage = "Saving attachment in background...")
+            }
+        }
+    }
+
+    fun openAttachment(
+        attachment: AttachmentEntity,
+        onReady: (Uri, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val uri = attachmentPreviewManager.getShareUri(attachment) ?: return@launch
+            onReady(uri, attachment.mime)
+        }
+    }
+
+    fun deleteAttachment(attachment: AttachmentEntity) {
+        val date = selectedDateFlow.value
+        if (date.isEmpty()) return
+
+        viewModelScope.launch {
+            journalRepository.deleteAttachment(attachment, localDate = date)
+            previewFilesFlow.update { it - attachment.id }
+            draftFlow.update { it.copy(statusMessage = "Attachment deleted.") }
+        }
+    }
+
+    private fun materializePreviews(attachments: List<AttachmentEntity>) {
+        if (attachments.isEmpty()) return
+        viewModelScope.launch {
+            val updated = previewFilesFlow.value.toMutableMap()
+            var changed = false
+            for (attachment in attachments) {
+                val isVisual = attachment.mime.startsWith("image/") ||
+                    attachment.mime.startsWith("video/")
+                if (isVisual && attachment.id !in updated) {
+                    attachmentPreviewManager.getDecryptedPreviewFile(attachment)?.let { file ->
+                        updated[attachment.id] = file
+                        changed = true
+                    }
+                }
+            }
+            if (changed) {
+                previewFilesFlow.value = updated
             }
         }
     }

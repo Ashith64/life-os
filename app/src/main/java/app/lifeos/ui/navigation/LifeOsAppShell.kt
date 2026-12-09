@@ -162,7 +162,11 @@ fun LifeOsAppShell(
                     onAnswerChanged = journalViewModel::onAnswerChanged,
                     onFreeTextChanged = journalViewModel::onFreeTextChanged,
                     onSelectMood = journalViewModel::onSelectMood,
-                    onSave = journalViewModel::saveEntry
+                    onSave = journalViewModel::saveEntry,
+                    onMediaPicked = journalViewModel::onMediaPicked,
+                    onFilePicked = journalViewModel::onFilePicked,
+                    onOpenAttachment = journalViewModel::openAttachment,
+                    onDeleteAttachment = journalViewModel::deleteAttachment
                 )
             }
             composable(TopLevelTab.MORE.route) {

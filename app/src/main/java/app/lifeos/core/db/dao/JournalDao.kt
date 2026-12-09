@@ -51,4 +51,13 @@ interface JournalDao {
 
     @Query("SELECT * FROM attachments WHERE entry_id = :entryId ORDER BY id ASC")
     suspend fun getAttachmentsForEntry(entryId: Long): List<AttachmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAttachment(attachment: AttachmentEntity): Long
+
+    @Query("SELECT * FROM attachments WHERE id = :id LIMIT 1")
+    suspend fun getAttachmentById(id: Long): AttachmentEntity?
+
+    @Query("DELETE FROM attachments WHERE id = :id")
+    suspend fun deleteAttachmentById(id: Long)
 }

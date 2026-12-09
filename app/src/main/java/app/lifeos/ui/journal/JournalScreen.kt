@@ -1,23 +1,41 @@
 package app.lifeos.ui.journal
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,12 +43,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.lifeos.core.db.entity.AttachmentEntity
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
+import coil.compose.AsyncImage
+import java.io.File
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,8 +72,34 @@ fun JournalScreen(
     onFreeTextChanged: (String) -> Unit,
     onSelectMood: (Int) -> Unit,
     onSave: () -> Unit,
+    onMediaPicked: (uri: Uri, mimeType: String?) -> Unit,
+    onFilePicked: (uri: Uri, displayName: String?, mimeType: String?) -> Unit,
+    onOpenAttachment: (AttachmentEntity, (Uri, String) -> Unit) -> Unit,
+    onDeleteAttachment: (AttachmentEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var pendingDeleteAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+
+    val visualMediaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val mime = context.contentResolver.getType(uri)
+            onMediaPicked(uri, mime)
+        }
+    }
+
+    val documentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val mime = context.contentResolver.getType(uri)
+            val name = queryDisplayName(context, uri)
+            onFilePicked(uri, name, mime)
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = {
@@ -277,6 +332,226 @@ fun JournalScreen(
                     }
                 }
             }
+
+            // 5. Attachments section
+            item(key = "hdr_attachments") {
+                SectionHeader("ATTACHMENTS (${uiState.attachments.size})")
+            }
+
+            item(key = "attachment_actions") {
+                val shape = if (uiState.attachments.isEmpty()) {
+                    LifeOsGroupedShapes.SingleItem
+                } else {
+                    LifeOsGroupedShapes.VerticalTop
+                }
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                visualMediaLauncher.launch(
+                                    PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                    )
+                                )
+                            },
+                            enabled = uiState.selectedDate.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp)
+                            )
+                            Text("Photo / Video")
+                        }
+
+                        OutlinedButton(
+                            onClick = { documentLauncher.launch(arrayOf("*/*")) },
+                            enabled = uiState.selectedDate.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AttachFile,
+                                contentDescription = null,
+                                modifier = Modifier.padding(end = 6.dp)
+                            )
+                            Text("File")
+                        }
+                    }
+                }
+            }
+
+            itemsIndexed(
+                items = uiState.attachments,
+                key = { _, item -> "att_${item.id}" }
+            ) { index, attachment ->
+                val shape = if (index == uiState.attachments.lastIndex) {
+                    LifeOsGroupedShapes.VerticalBottom
+                } else {
+                    LifeOsGroupedShapes.VerticalMiddle
+                }
+                AttachmentRowCard(
+                    attachment = attachment,
+                    previewFile = uiState.previewFiles[attachment.id],
+                    shape = shape,
+                    onClick = {
+                        onOpenAttachment(attachment) { uri, mime ->
+                            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, mime)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            runCatching { context.startActivity(viewIntent) }
+                        }
+                    },
+                    onDeleteClick = { pendingDeleteAttachment = attachment }
+                )
+            }
+        }
+    }
+
+    val toDelete = pendingDeleteAttachment
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteAttachment = null },
+            title = { Text("Delete attachment?") },
+            text = {
+                Text(
+                    "This permanently removes ${toDelete.relativePath.substringAfterLast('/')} from your journal entry."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteAttachment(toDelete)
+                        pendingDeleteAttachment = null
+                    }
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteAttachment = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AttachmentRowCard(
+    attachment: AttachmentEntity,
+    previewFile: File?,
+    shape: Shape,
+    onClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    val fileName = attachment.relativePath.substringAfterLast('/')
+    val isImage = attachment.mime.startsWith("image/")
+    val isVideo = attachment.mime.startsWith("video/")
+
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                vertical = LifeOsDimens.ListTileVerticalPadding
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if ((isImage || isVideo) && previewFile != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                ) {
+                    if (isImage) {
+                        AsyncImage(
+                            model = previewFile,
+                            contentDescription = fileName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AsyncImage(
+                                    model = previewFile,
+                                    contentDescription = fileName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayCircleOutline,
+                                    contentDescription = "Play video",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.size(64.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isVideo) {
+                                Icons.Rounded.PlayCircleOutline
+                            } else {
+                                Icons.AutoMirrored.Rounded.InsertDriveFile
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = fileName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = "${attachment.mime} • ${formatFileSize(attachment.size)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            IconButton(onClick = onDeleteClick) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete attachment",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -296,4 +571,22 @@ private fun groupedShapeFor(index: Int, total: Int): Shape = when {
     index == 0 -> LifeOsGroupedShapes.VerticalTop
     index == total - 1 -> LifeOsGroupedShapes.VerticalBottom
     else -> LifeOsGroupedShapes.VerticalMiddle
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                val colIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (colIndex != -1 && cursor.moveToFirst()) cursor.getString(colIndex) else null
+            }
+    }.getOrNull()
+}
+
+private fun formatFileSize(bytes: Long): String {
+    return when {
+        bytes < 1024L -> "$bytes B"
+        bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+    }
 }

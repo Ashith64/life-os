@@ -6,6 +6,8 @@ import app.lifeos.core.db.dao.JournalDao
 import app.lifeos.core.db.entity.AttachmentEntity
 import app.lifeos.core.db.entity.JournalEntryEntity
 import app.lifeos.core.db.entity.JournalQuestionEntity
+import app.lifeos.core.files.DayMirrorRegenerator
+import app.lifeos.core.media.AttachmentPreviewManager
 import app.lifeos.core.model.EventEnvelope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
@@ -15,7 +17,9 @@ import javax.inject.Singleton
 @Singleton
 class JournalRepository @Inject constructor(
     private val database: LifeOsDatabase,
-    private val journalDao: JournalDao
+    private val journalDao: JournalDao,
+    private val attachmentPreviewManager: AttachmentPreviewManager,
+    private val dayMirrorRegenerator: DayMirrorRegenerator
 ) {
     private val json: Json = EventEnvelope.DefaultJson
 
@@ -74,6 +78,40 @@ class JournalRepository @Inject constructor(
 
             val updated = reordered.mapIndexed { idx, q -> q.copy(sortOrder = idx) }
             journalDao.updateQuestions(updated)
+        }
+    }
+
+    /**
+     * Ensures a `journal_entries` row exists for [localDate] so attachments can be linked
+     * before the user taps Save on their text answers.
+     */
+    suspend fun ensureEntryForDate(localDate: String): Long {
+        return database.withTransaction {
+            val existing = journalDao.getEntryForDate(localDate)
+            if (existing != null) {
+                existing.id
+            } else {
+                journalDao.insertEntry(
+                    JournalEntryEntity(
+                        localDate = localDate,
+                        answers = "{}",
+                        freeText = "",
+                        mood = null
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Deletes the attachment record from Room, removes its encrypted file in `filesDir/LifeLog/`
+     * and any decrypted preview cache file, and regenerates the day mirror if [localDate] is given.
+     */
+    suspend fun deleteAttachment(attachment: AttachmentEntity, localDate: String? = null) {
+        journalDao.deleteAttachmentById(attachment.id)
+        attachmentPreviewManager.deleteAttachmentFiles(attachment)
+        if (!localDate.isNullOrBlank()) {
+            dayMirrorRegenerator.regenerateDay(localDate)
         }
     }
 
