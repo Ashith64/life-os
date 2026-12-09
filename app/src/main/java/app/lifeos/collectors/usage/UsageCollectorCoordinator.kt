@@ -101,6 +101,17 @@ class UsageCollectorCoordinator @Inject constructor(
                     appVersion = BuildConfig.VERSION_NAME
                 )
 
+                val gatedScreenEvents = if (prefs.screenEnabled) {
+                    engineOutput.screenEvents
+                } else {
+                    emptyList()
+                }
+                val gatedSessionEvents = if (prefs.appSessionEnabled) {
+                    engineOutput.appSessionEvents
+                } else {
+                    emptyList()
+                }
+
                 val runTzOffsetMin = tzOffsetProvider(runTs)
                 val runLocalDate = DayCutoff.deriveLocalDate(runTs, runTzOffsetMin, cutoffHour)
 
@@ -121,8 +132,8 @@ class UsageCollectorCoordinator @Inject constructor(
                     payload = json.encodeToJsonElement(
                         HeartbeatPayload(
                             source = source,
-                            usageEventCount = engineOutput.screenEvents.size,
-                            sessionCount = engineOutput.appSessionEvents.size,
+                            usageEventCount = gatedScreenEvents.size,
+                            sessionCount = gatedSessionEvents.size,
                             usageAccessGranted = hasUsageAccess
                         )
                     ),
@@ -132,7 +143,8 @@ class UsageCollectorCoordinator @Inject constructor(
                 )
 
                 val allEnvelopes = buildList {
-                    addAll(engineOutput.allEvents)
+                    addAll(gatedScreenEvents)
+                    addAll(gatedSessionEvents)
                     if (batteryEvent != null) add(batteryEvent)
                     add(heartbeatEvent)
                 }
@@ -157,7 +169,8 @@ class UsageCollectorCoordinator @Inject constructor(
                 )
 
                 val affectedDates = buildSet {
-                    addAll(engineOutput.affectedLocalDates)
+                    gatedScreenEvents.forEach { add(it.localDate) }
+                    gatedSessionEvents.forEach { add(it.localDate) }
                     batteryEvent?.let { add(it.localDate) }
                     add(heartbeatEvent.localDate)
                 }
@@ -168,12 +181,14 @@ class UsageCollectorCoordinator @Inject constructor(
                 }
 
                 // Doze-resilient idempotent fallback for the morning sleep prompt.
-                maybeRunMorningSleepFallback(prefs)
+                if (prefs.sleepEnabled) {
+                    maybeRunMorningSleepFallback(prefs)
+                }
 
                 UsageCollectionRunResult(
                     succeeded = true,
-                    usageEventsStored = engineOutput.screenEvents.size,
-                    sessionsStored = engineOutput.appSessionEvents.size,
+                    usageEventsStored = gatedScreenEvents.size,
+                    sessionsStored = gatedSessionEvents.size,
                     affectedDates = affectedDates
                 )
             } catch (e: CancellationException) {

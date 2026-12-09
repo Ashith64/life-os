@@ -44,10 +44,14 @@ class SleepIngestionWorker @AssistedInject constructor(
         val batchJson = inputData.getString(KEY_BATCH_JSON) ?: return@withContext Result.failure()
 
         try {
+            val prefs = preferencesRepository.preferences.first()
+            if (!prefs.sleepEnabled) {
+                return@withContext Result.success()
+            }
+
             val batch = json.decodeFromString<SleepIngestionBatch>(batchJson)
             if (batch.isEmpty) return@withContext Result.success()
 
-            val prefs = preferencesRepository.preferences.first()
             val cutoffHour = prefs.dayCutoffHour
             val zoneRules = ZoneId.systemDefault().rules
             val tzOffsetProvider: (Long) -> Int = { tsUtc ->
