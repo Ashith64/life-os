@@ -95,6 +95,9 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.7.0")
 
+    // Approved Phase 4 library (Google Sleep API)
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")

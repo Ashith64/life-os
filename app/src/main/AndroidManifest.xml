@@ -14,6 +14,11 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- Sleep API & morning verification notifications (Phase 4) -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <application
         android:name=".LifeOsApp"
         android:allowBackup="false"
@@ -30,6 +35,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Google Sleep API PendingIntent target (explicit intent, internal only) -->
+        <receiver
+            android:name=".collectors.sleep.SleepApiReceiver"
+            android:exported="false" />
+
+        <!-- Re-register Sleep API & WorkManager schedules after device reboot or app update -->
+        <receiver
+            android:name=".collectors.sleep.SleepBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Disable default WorkManager auto-initializer so LifeOsApp provides HiltWorkerFactory -->
         <provider

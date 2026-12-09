@@ -1,19 +1,24 @@
 package app.lifeos.core.permissions
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 
 data class DeviceHealthStatus(
     val hasUsageAccess: Boolean = false,
-    val isIgnoringBatteryOptimizations: Boolean = false
+    val isIgnoringBatteryOptimizations: Boolean = false,
+    val hasActivityRecognition: Boolean = false,
+    val hasPostNotifications: Boolean = false
 )
 
 object DeviceHealthChecker {
@@ -22,7 +27,9 @@ object DeviceHealthChecker {
         val appContext = context.applicationContext
         return DeviceHealthStatus(
             hasUsageAccess = hasUsageAccess(appContext),
-            isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations(appContext)
+            isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations(appContext),
+            hasActivityRecognition = hasActivityRecognition(appContext),
+            hasPostNotifications = hasPostNotifications(appContext)
         )
     }
 
@@ -41,6 +48,20 @@ object DeviceHealthChecker {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             ?: return false
         return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    fun hasActivityRecognition(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACTIVITY_RECOGNITION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasPostNotifications(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     fun buildUsageAccessIntent(context: Context): Intent {
@@ -76,12 +97,19 @@ object DeviceHealthChecker {
     fun openBatteryOptimizationSettings(context: Context) {
         val primary = buildBatteryOptimizationIntent(context)
         val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        val appDetailsFallback = Intent(
+        val appDetailsFallback = buildAppDetailsIntent(context)
+        launchSafely(context, primary, fallback, appDetailsFallback)
+    }
+
+    fun openAppDetailsSettings(context: Context) {
+        launchSafely(context, buildAppDetailsIntent(context))
+    }
+
+    private fun buildAppDetailsIntent(context: Context): Intent =
+        Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}")
         )
-        launchSafely(context, primary, fallback, appDetailsFallback)
-    }
 
     private fun launchSafely(context: Context, vararg intents: Intent) {
         for (intent in intents) {

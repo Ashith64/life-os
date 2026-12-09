@@ -1,5 +1,11 @@
 package app.lifeos.ui.settings
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,9 +37,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.lifeos.collectors.sleep.SleepApiRegistrar
 import app.lifeos.core.permissions.DeviceHealthChecker
 import app.lifeos.security.BiometricCapability
 import app.lifeos.ui.theme.LifeOsDimens
@@ -57,15 +65,63 @@ fun SetupHealthScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
     var healthStatus by remember(context) {
         mutableStateOf(DeviceHealthChecker.check(context))
+    }
+    var activityRecognitionDeniedOnce by remember { mutableStateOf(false) }
+    var notificationsDeniedOnce by remember { mutableStateOf(false) }
+
+    val activityRecognitionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        healthStatus = DeviceHealthChecker.check(context)
+        if (granted) {
+            activityRecognitionDeniedOnce = false
+            SleepApiRegistrar.registerIfPermitted(context)
+        } else {
+            val canAskAgain = activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    it,
+                    Manifest.permission.ACTIVITY_RECOGNITION
+                )
+            } ?: false
+            if (!canAskAgain && activityRecognitionDeniedOnce) {
+                DeviceHealthChecker.openAppDetailsSettings(context)
+            }
+            activityRecognitionDeniedOnce = true
+        }
+    }
+
+    val notificationsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        healthStatus = DeviceHealthChecker.check(context)
+        if (granted) {
+            notificationsDeniedOnce = false
+        } else {
+            val canAskAgain = activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    it,
+                    Manifest.permission.POST_NOTIFICATIONS
+                )
+            } ?: false
+            if (!canAskAgain && notificationsDeniedOnce) {
+                DeviceHealthChecker.openAppDetailsSettings(context)
+            }
+            notificationsDeniedOnce = true
+        }
     }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                healthStatus = DeviceHealthChecker.check(context)
+                val updated = DeviceHealthChecker.check(context)
+                healthStatus = updated
+                if (updated.hasActivityRecognition) {
+                    SleepApiRegistrar.registerIfPermitted(context)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -112,10 +168,40 @@ fun SetupHealthScreen(
         HealthCheckItem(
             id = "activity_recognition",
             title = "Activity Recognition (Sleep API)",
-            description = "Enables passive Sleep API segment and classification events.",
-            statusLabel = "PHASE 4",
-            isReady = false,
-            isStub = true
+            description = if (healthStatus.hasActivityRecognition) {
+                "Google Sleep API segment and classification updates active. Tap to review."
+            } else {
+                "Enables passive Sleep API segment and classification events. Tap to grant."
+            },
+            statusLabel = if (healthStatus.hasActivityRecognition) "GRANTED" else "ACTION NEEDED",
+            isReady = healthStatus.hasActivityRecognition,
+            isStub = false,
+            onClick = {
+                if (healthStatus.hasActivityRecognition) {
+                    DeviceHealthChecker.openAppDetailsSettings(context)
+                } else {
+                    activityRecognitionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                }
+            }
+        ),
+        HealthCheckItem(
+            id = "sleep_notifications",
+            title = "Sleep Notifications",
+            description = if (healthStatus.hasPostNotifications) {
+                "Allowed for morning Confirm/Edit prompts and midday reminders. Tap to review."
+            } else {
+                "Required for morning sleep Confirm/Edit notifications. Tap to grant."
+            },
+            statusLabel = if (healthStatus.hasPostNotifications) "GRANTED" else "ACTION NEEDED",
+            isReady = healthStatus.hasPostNotifications,
+            isStub = false,
+            onClick = {
+                if (healthStatus.hasPostNotifications) {
+                    DeviceHealthChecker.openAppDetailsSettings(context)
+                } else {
+                    notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
         ),
         HealthCheckItem(
             id = "accessibility_url",
@@ -247,4 +333,13 @@ private fun HealthCheckCard(
             }
         }
     }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }
