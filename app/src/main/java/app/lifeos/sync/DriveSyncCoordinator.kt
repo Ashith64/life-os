@@ -57,7 +57,8 @@ class DriveSyncCoordinator @Inject constructor(
     private val syncDao: SyncDao,
     private val driveClient: DriveRemoteClient,
     private val preferencesRepository: UserPreferencesRepository,
-    private val cipher: StorageCipher
+    private val cipher: StorageCipher,
+    private val notificationHelper: DriveSyncNotificationHelper
 ) {
 
     private val json: Json = EventEnvelope.DefaultJson
@@ -206,6 +207,7 @@ class DriveSyncCoordinator @Inject constructor(
                 val completedAt = System.currentTimeMillis()
                 if (failedCount == 0) {
                     preferencesRepository.recordDriveSyncSuccess(completedAt)
+                    notificationHelper.cancelBackupFailureNotification()
                 } else {
                     preferencesRepository.recordDriveSyncError(
                         lastError ?: "Drive backup completed with $failedCount error(s)."

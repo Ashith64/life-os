@@ -90,6 +90,8 @@ fun LifeOsAppShell(
     onSelectSleepMiddayTime: (Int, Int) -> Unit,
     pendingEditSleepDate: String?,
     onConsumeEditSleepDate: () -> Unit,
+    pendingOpenDriveBackup: Boolean = false,
+    onConsumeOpenDriveBackup: () -> Unit = {},
     onLockNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -109,6 +111,15 @@ fun LifeOsAppShell(
                 launchSingleTop = true
                 restoreState = true
             }
+        }
+    }
+
+    LaunchedEffect(pendingOpenDriveBackup) {
+        if (pendingOpenDriveBackup) {
+            navController.navigate(NestedRoutes.DRIVE_BACKUP) {
+                launchSingleTop = true
+            }
+            onConsumeOpenDriveBackup()
         }
     }
 

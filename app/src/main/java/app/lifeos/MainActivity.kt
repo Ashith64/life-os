@@ -18,6 +18,7 @@ import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.core.prefs.ThemeMode
 import app.lifeos.features.sleep.SleepNotificationHelper
 import app.lifeos.security.BiometricAuthHelper
+import app.lifeos.sync.DriveSyncNotificationHelper
 import app.lifeos.ui.lock.LockScreen
 import app.lifeos.ui.lock.LockViewModel
 import app.lifeos.ui.navigation.LifeOsAppShell
@@ -36,6 +37,7 @@ class MainActivity : FragmentActivity() {
     private val moreViewModel: MoreViewModel by viewModels()
     private var isPromptShowing: Boolean = false
     private var pendingEditSleepDate by mutableStateOf<String?>(null)
+    private var pendingOpenDriveBackup by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,7 +45,7 @@ class MainActivity : FragmentActivity() {
         // Enforce FLAG_SECURE before any UI renders (blocks screenshots & Recents previews).
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
-        extractEditSleepDate(intent)
+        extractNotificationDeepLinks(intent)
 
         setContent {
             val lockUiState by lockViewModel.uiState.collectAsStateWithLifecycle()
@@ -90,6 +92,8 @@ class MainActivity : FragmentActivity() {
                         onSelectSleepMiddayTime = moreViewModel::setSleepMiddayTime,
                         pendingEditSleepDate = pendingEditSleepDate,
                         onConsumeEditSleepDate = { pendingEditSleepDate = null },
+                        pendingOpenDriveBackup = pendingOpenDriveBackup,
+                        onConsumeOpenDriveBackup = { pendingOpenDriveBackup = false },
                         onLockNow = lockViewModel::onManualLock
                     )
                 }
@@ -100,7 +104,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractEditSleepDate(intent)
+        extractNotificationDeepLinks(intent)
     }
 
     override fun onStart() {
@@ -124,11 +128,18 @@ class MainActivity : FragmentActivity() {
         super.onDestroy()
     }
 
-    private fun extractEditSleepDate(intent: Intent?) {
-        val date = intent?.getStringExtra(SleepNotificationHelper.EXTRA_EDIT_SLEEP_DATE)
+    private fun extractNotificationDeepLinks(intent: Intent?) {
+        if (intent == null) return
+
+        val date = intent.getStringExtra(SleepNotificationHelper.EXTRA_EDIT_SLEEP_DATE)
         if (!date.isNullOrBlank()) {
             pendingEditSleepDate = date
             intent.removeExtra(SleepNotificationHelper.EXTRA_EDIT_SLEEP_DATE)
+        }
+
+        if (intent.getBooleanExtra(DriveSyncNotificationHelper.EXTRA_OPEN_DRIVE_BACKUP, false)) {
+            pendingOpenDriveBackup = true
+            intent.removeExtra(DriveSyncNotificationHelper.EXTRA_OPEN_DRIVE_BACKUP)
         }
     }
 
