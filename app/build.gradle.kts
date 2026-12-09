@@ -104,6 +104,10 @@ dependencies {
     // Approved Phase 6 Option B library (Baseline Profile Installer)
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
+    // Approved Phase 8 libraries (Google Tink StreamingAead + BouncyCastle scrypt KDF)
+    implementation("com.google.crypto.tink:tink-android:1.15.0")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
