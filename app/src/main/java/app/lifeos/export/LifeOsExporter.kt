@@ -8,6 +8,7 @@ import app.lifeos.core.db.entity.TaskInstanceEntity
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.model.toEnvelope
 import app.lifeos.core.rollups.DailyRollupMetrics
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.encodeToString
@@ -88,8 +89,9 @@ interface ExportDataSource {
  * Pure Kotlin streaming exporter supporting [ExportFormat.FULL_ZIP], [ExportFormat.JSONL_EVENTS],
  * and [ExportFormat.CSV_BUNDLE].
  *
- * All entries are streamed directly through a [HashingCountingOutputStream] using fixed-size
- * buffers and paged reads so multi-month exports never hold full tables or media files in RAM.
+ * Captures the coroutine [Job] once at [export] entry and delegates work to focused, single-session
+ * helpers with minimal suspend points so multi-month exports stay bounded in heap memory and
+ * generate small, ART-verifier-friendly DEX state machines.
  */
 class LifeOsExporter(
     private val json: Json = EventEnvelope.DefaultJson,
@@ -100,6 +102,50 @@ class LifeOsExporter(
         require(pageSize > 0) { "pageSize must be positive, was $pageSize" }
     }
 
+    private class ZipExportSession(
+        val request: ExportRequest,
+        val dataSource: ExportDataSource,
+        val includeRawEventsAndMirror: Boolean,
+        val appVersion: String,
+        val exportedAtMs: Long,
+        val startNanos: Long,
+        val job: Job?,
+        val onProgress: (ExportProgress) -> Unit,
+        val bufferedOut: BufferedOutputStream,
+        val zipOut: ZipOutputStream,
+        val archiveFiles: List<ExportFileSource>
+    ) {
+        val totalSteps: Int = (if (includeRawEventsAndMirror) 7 else 6) + archiveFiles.size
+        var completedSteps: Int = 0
+        var totalRowsExported: Long = 0L
+        val manifestEntries: MutableList<ExportManifestEntry> = mutableListOf()
+
+        fun checkActive() {
+            job?.ensureActive()
+        }
+
+        fun reportStage(stage: String) {
+            onProgress(ExportProgress(stage = stage, completedSteps = completedSteps, totalSteps = totalSteps))
+        }
+
+        fun recordEntry(entry: ExportManifestEntry, rowsWritten: Long = 0L) {
+            manifestEntries.add(entry)
+            totalRowsExported += rowsWritten
+            completedSteps++
+        }
+    }
+
+    private class JsonlExportSession(
+        val request: ExportRequest,
+        val output: OutputStream,
+        val dataSource: ExportDataSource,
+        val appVersion: String,
+        val exportedAtMs: Long,
+        val startNanos: Long,
+        val job: Job?,
+        val onProgress: (ExportProgress) -> Unit
+    )
+
     suspend fun export(
         request: ExportRequest,
         output: OutputStream,
@@ -109,53 +155,55 @@ class LifeOsExporter(
         onProgress: (ExportProgress) -> Unit = {}
     ): ExportResult {
         val startNanos = System.nanoTime()
-        return when (request.format) {
-            ExportFormat.JSONL_EVENTS -> exportJsonlEvents(
-                request = request,
-                output = output,
-                dataSource = dataSource,
-                appVersion = appVersion,
-                exportedAtMs = exportedAtMs,
-                startNanos = startNanos,
-                onProgress = onProgress
-            )
+        val job = currentCoroutineContext()[Job]
 
-            ExportFormat.CSV_BUNDLE -> exportZipArchive(
+        return if (request.format == ExportFormat.JSONL_EVENTS) {
+            val session = JsonlExportSession(
                 request = request,
                 output = output,
                 dataSource = dataSource,
-                includeRawEventsAndMirror = false,
                 appVersion = appVersion,
                 exportedAtMs = exportedAtMs,
                 startNanos = startNanos,
+                job = job,
                 onProgress = onProgress
             )
-
-            ExportFormat.FULL_ZIP -> exportZipArchive(
+            exportJsonlEvents(session)
+        } else {
+            val includeRawAndMirror = request.format == ExportFormat.FULL_ZIP
+            val archiveFiles = if (includeRawAndMirror) {
+                dataSource.listArchiveFiles(
+                    startDate = request.startDate,
+                    endDate = request.endDate,
+                    includeMedia = request.includeMedia
+                )
+            } else {
+                emptyList()
+            }
+            val bufferedOut = BufferedOutputStream(output, IO_BUFFER_SIZE)
+            val session = ZipExportSession(
                 request = request,
-                output = output,
                 dataSource = dataSource,
-                includeRawEventsAndMirror = true,
+                includeRawEventsAndMirror = includeRawAndMirror,
                 appVersion = appVersion,
                 exportedAtMs = exportedAtMs,
                 startNanos = startNanos,
-                onProgress = onProgress
+                job = job,
+                onProgress = onProgress,
+                bufferedOut = bufferedOut,
+                zipOut = ZipOutputStream(bufferedOut),
+                archiveFiles = archiveFiles
             )
+            exportZipArchive(session)
         }
     }
 
-    private suspend fun exportJsonlEvents(
-        request: ExportRequest,
-        output: OutputStream,
-        dataSource: ExportDataSource,
-        appVersion: String,
-        exportedAtMs: Long,
-        startNanos: Long,
-        onProgress: (ExportProgress) -> Unit
-    ): ExportResult {
-        onProgress(ExportProgress(stage = "Streaming $FILE_EVENTS_JSONL", completedSteps = 0, totalSteps = 1))
+    private suspend fun exportJsonlEvents(session: JsonlExportSession): ExportResult {
+        session.onProgress(
+            ExportProgress(stage = "Streaming $FILE_EVENTS_JSONL", completedSteps = 0, totalSteps = 1)
+        )
 
-        val bufferedOut = BufferedOutputStream(output, IO_BUFFER_SIZE)
+        val bufferedOut = BufferedOutputStream(session.output, IO_BUFFER_SIZE)
         val hashingOut = HashingCountingOutputStream(bufferedOut)
         val writer = BufferedWriter(
             OutputStreamWriter(hashingOut, StandardCharsets.UTF_8),
@@ -163,17 +211,24 @@ class LifeOsExporter(
         )
 
         var rowCount = 0L
-        streamPages(
-            fetchPage = { limit, offset ->
-                dataSource.getEventsPage(request.startDate, request.endDate, limit, offset)
-            }
-        ) { page ->
+        var offset = 0
+        while (true) {
+            session.job?.ensureActive()
+            val page = session.dataSource.getEventsPage(
+                session.request.startDate,
+                session.request.endDate,
+                pageSize,
+                offset
+            )
+            if (page.isEmpty()) break
             for (entity in page) {
                 writer.write(json.encodeToString(entity.toEnvelope(json)))
                 writer.write('\n'.code)
                 rowCount++
             }
             writer.flush()
+            if (page.size < pageSize) break
+            offset += page.size
         }
 
         writer.flush()
@@ -188,302 +243,398 @@ class LifeOsExporter(
         )
         val manifest = ExportManifest(
             schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
-            appVersion = appVersion,
-            exportedAtMs = exportedAtMs,
-            format = request.format.name,
-            startDate = request.startDate,
-            endDate = request.endDate,
+            appVersion = session.appVersion,
+            exportedAtMs = session.exportedAtMs,
+            format = session.request.format.name,
+            startDate = session.request.startDate,
+            endDate = session.request.endDate,
             includeMedia = false,
             files = listOf(entry)
         )
 
-        onProgress(ExportProgress(stage = "Export complete", completedSteps = 1, totalSteps = 1))
+        session.onProgress(ExportProgress(stage = "Export complete", completedSteps = 1, totalSteps = 1))
 
         return ExportResult(
-            format = request.format,
+            format = session.request.format,
             manifest = manifest,
             totalFiles = 1,
             totalBytesWritten = hashingOut.byteCount,
             totalRowsExported = rowCount,
-            durationMs = (System.nanoTime() - startNanos) / 1_000_000L
+            durationMs = (System.nanoTime() - session.startNanos) / 1_000_000L
         )
     }
 
-    private suspend fun exportZipArchive(
-        request: ExportRequest,
-        output: OutputStream,
-        dataSource: ExportDataSource,
-        includeRawEventsAndMirror: Boolean,
-        appVersion: String,
-        exportedAtMs: Long,
-        startNanos: Long,
-        onProgress: (ExportProgress) -> Unit
-    ): ExportResult {
-        val archiveFiles = if (includeRawEventsAndMirror) {
-            dataSource.listArchiveFiles(
-                startDate = request.startDate,
-                endDate = request.endDate,
-                includeMedia = request.includeMedia
-            )
-        } else {
-            emptyList()
-        }
-
-        val coreSteps = if (includeRawEventsAndMirror) 7 else 6
-        val totalSteps = coreSteps + archiveFiles.size
-        var completedSteps = 0
-
-        val manifestEntries = mutableListOf<ExportManifestEntry>()
-        var totalRowsExported = 0L
-
-        val bufferedOut = BufferedOutputStream(output, IO_BUFFER_SIZE)
-        val zipOut = ZipOutputStream(bufferedOut)
-
-        // 1. data_dictionary.md
-        currentCoroutineContext().ensureActive()
-        onProgress(ExportProgress("Writing $FILE_DATA_DICTIONARY", completedSteps, totalSteps))
-        manifestEntries.add(
-            writeUtf8ZipEntry(zipOut, FILE_DATA_DICTIONARY) { writer ->
-                writer.write(DataDictionaryGenerator.generate())
-            }
-        )
-        completedSteps++
-
-        // 2. events.jsonl (FULL_ZIP only)
-        if (includeRawEventsAndMirror) {
-            currentCoroutineContext().ensureActive()
-            onProgress(ExportProgress("Streaming $FILE_EVENTS_JSONL", completedSteps, totalSteps))
-            var eventRows = 0L
-            manifestEntries.add(
-                writeUtf8ZipEntry(zipOut, FILE_EVENTS_JSONL, rowCountProvider = { eventRows }) { writer ->
-                    streamPages(
-                        fetchPage = { limit, offset ->
-                            dataSource.getEventsPage(request.startDate, request.endDate, limit, offset)
-                        }
-                    ) { page ->
-                        for (entity in page) {
-                            writer.write(json.encodeToString(entity.toEnvelope(json)))
-                            writer.write('\n'.code)
-                            eventRows++
-                        }
-                        writer.flush()
-                    }
-                }
-            )
-            totalRowsExported += eventRows
-            completedSteps++
-        }
-
-        // 3. csv/daily_rollups.csv
-        currentCoroutineContext().ensureActive()
-        onProgress(ExportProgress("Writing $FILE_DAILY_ROLLUPS_CSV", completedSteps, totalSteps))
-        var rollupRows = 0L
-        manifestEntries.add(
-            writeUtf8ZipEntry(zipOut, FILE_DAILY_ROLLUPS_CSV, rowCountProvider = { rollupRows }) { writer ->
-                CsvWriterHelper.writeRow(writer, ROLLUP_CSV_HEADERS)
-                streamPages(
-                    fetchPage = { limit, offset ->
-                        dataSource.getDailyRollupsPage(request.startDate, request.endDate, limit, offset)
-                    }
-                ) { page ->
-                    for (entity in page) {
-                        val decoded = runCatching {
-                            json.decodeFromString<DailyRollupMetrics>(entity.metrics)
-                        }.getOrNull()
-                        CsvWriterHelper.writeRow(writer, buildRollupCsvRow(entity, decoded))
-                        rollupRows++
-                    }
-                    writer.flush()
-                }
-            }
-        )
-        totalRowsExported += rollupRows
-        completedSteps++
-
-        // 4. csv/tasks.csv
-        currentCoroutineContext().ensureActive()
-        onProgress(ExportProgress("Writing $FILE_TASKS_CSV", completedSteps, totalSteps))
-        var taskRows = 0L
-        manifestEntries.add(
-            writeUtf8ZipEntry(zipOut, FILE_TASKS_CSV, rowCountProvider = { taskRows }) { writer ->
-                CsvWriterHelper.writeRow(writer, TASK_CSV_HEADERS)
-                streamPages(
-                    fetchPage = { limit, offset ->
-                        dataSource.getTaskInstancesPage(request.startDate, request.endDate, limit, offset)
-                    }
-                ) { page ->
-                    for (task in page) {
-                        CsvWriterHelper.writeRow(
-                            writer,
-                            listOf(
-                                EventEnvelope.CURRENT_SCHEMA_VERSION.toString(),
-                                task.id.toString(),
-                                task.date,
-                                task.templateId?.toString(),
-                                task.title,
-                                task.status,
-                                task.completedTs?.toString(),
-                                task.originDate,
-                                task.daysOverdue.toString(),
-                                task.carryOver.toString(),
-                                task.isExtra.toString()
-                            )
-                        )
-                        taskRows++
-                    }
-                    writer.flush()
-                }
-            }
-        )
-        totalRowsExported += taskRows
-        completedSteps++
-
-        // 5. csv/sleep_nights.csv
-        currentCoroutineContext().ensureActive()
-        onProgress(ExportProgress("Writing $FILE_SLEEP_NIGHTS_CSV", completedSteps, totalSteps))
-        var sleepRows = 0L
-        manifestEntries.add(
-            writeUtf8ZipEntry(zipOut, FILE_SLEEP_NIGHTS_CSV, rowCountProvider = { sleepRows }) { writer ->
-                CsvWriterHelper.writeRow(writer, SLEEP_CSV_HEADERS)
-                streamPages(
-                    fetchPage = { limit, offset ->
-                        dataSource.getSleepNightsPage(request.startDate, request.endDate, limit, offset)
-                    }
-                ) { page ->
-                    for (night in page) {
-                        val durationMs = (night.wakeTs - night.bedTs).coerceAtLeast(0L)
-                        CsvWriterHelper.writeRow(
-                            writer,
-                            listOf(
-                                EventEnvelope.CURRENT_SCHEMA_VERSION.toString(),
-                                night.id.toString(),
-                                night.nightDate,
-                                night.bedTs.toString(),
-                                night.wakeTs.toString(),
-                                durationMs.toString(),
-                                night.source,
-                                night.confidence.toString(),
-                                night.verified.toString(),
-                                night.awakenings.toString(),
-                                night.nap.toString(),
-                                night.engineVersion.toString()
-                            )
-                        )
-                        sleepRows++
-                    }
-                    writer.flush()
-                }
-            }
-        )
-        totalRowsExported += sleepRows
-        completedSteps++
-
-        // 6. csv/journal_entries.csv
-        currentCoroutineContext().ensureActive()
-        onProgress(ExportProgress("Writing $FILE_JOURNAL_ENTRIES_CSV", completedSteps, totalSteps))
-        var journalRows = 0L
-        manifestEntries.add(
-            writeUtf8ZipEntry(zipOut, FILE_JOURNAL_ENTRIES_CSV, rowCountProvider = { journalRows }) { writer ->
-                CsvWriterHelper.writeRow(writer, JOURNAL_CSV_HEADERS)
-                streamPages(
-                    fetchPage = { limit, offset ->
-                        dataSource.getJournalEntriesPage(request.startDate, request.endDate, limit, offset)
-                    }
-                ) { page ->
-                    for (entry in page) {
-                        CsvWriterHelper.writeRow(
-                            writer,
-                            listOf(
-                                EventEnvelope.CURRENT_SCHEMA_VERSION.toString(),
-                                entry.id.toString(),
-                                entry.localDate,
-                                entry.answers,
-                                entry.freeText,
-                                entry.mood?.toString()
-                            )
-                        )
-                        journalRows++
-                    }
-                    writer.flush()
-                }
-            }
-        )
-        totalRowsExported += journalRows
-        completedSteps++
-
-        // 7. Decrypted LifeLog/... and optional media/... files
-        if (includeRawEventsAndMirror && archiveFiles.isNotEmpty()) {
-            val copyBuffer = ByteArray(IO_BUFFER_SIZE)
-            for (fileSource in archiveFiles) {
-                currentCoroutineContext().ensureActive()
-                val sanitizedPath = sanitizeArchivePath(fileSource.archivePath)
-                onProgress(ExportProgress("Copying $sanitizedPath", completedSteps, totalSteps))
-                manifestEntries.add(
-                    writeBinaryStreamZipEntry(
-                        zipOut = zipOut,
-                        entryPath = sanitizedPath,
-                        openStream = fileSource.openDecryptedStream,
-                        copyBuffer = copyBuffer
-                    )
-                )
-                completedSteps++
-            }
-        }
-
-        // 8. Final manifest.json carrying SHA-256, byte_size, and row_count for all preceding entries
-        currentCoroutineContext().ensureActive()
-        onProgress(ExportProgress("Writing $FILE_MANIFEST_JSON", completedSteps, totalSteps))
-        val manifest = ExportManifest(
-            schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
-            appVersion = appVersion,
-            exportedAtMs = exportedAtMs,
-            format = request.format.name,
-            startDate = request.startDate,
-            endDate = request.endDate,
-            includeMedia = includeRawEventsAndMirror && request.includeMedia,
-            files = manifestEntries.toList()
-        )
-        val manifestEntry = writeUtf8ZipEntry(zipOut, FILE_MANIFEST_JSON) { writer ->
-            writer.write(json.encodeToString(manifest))
-        }
-        completedSteps++
-
-        zipOut.finish()
-        zipOut.flush()
-        bufferedOut.flush()
-        onProgress(ExportProgress("Export complete", totalSteps, totalSteps))
-
-        val totalBytes = manifestEntries.sumOf { it.byteSize } + manifestEntry.byteSize
-        return ExportResult(
-            format = request.format,
-            manifest = manifest,
-            totalFiles = manifestEntries.size + 1,
-            totalBytesWritten = totalBytes,
-            totalRowsExported = totalRowsExported,
-            durationMs = (System.nanoTime() - startNanos) / 1_000_000L
-        )
+    private suspend fun exportZipArchive(session: ZipExportSession): ExportResult {
+        writeDataDictionaryEntry(session)
+        exportEventsAndRollups(session)
+        exportTasksAndSleep(session)
+        exportJournalEntriesCsvEntry(session)
+        exportArchiveFiles(session)
+        return finalizeZipArchive(session)
     }
 
-    private suspend fun <T> streamPages(
-        fetchPage: suspend (limit: Int, offset: Int) -> List<T>,
-        onPage: suspend (List<T>) -> Unit
-    ) {
+    private suspend fun exportEventsAndRollups(session: ZipExportSession) {
+        if (session.includeRawEventsAndMirror) {
+            exportEventsJsonlEntry(session)
+        }
+        exportDailyRollupsCsvEntry(session)
+    }
+
+    private suspend fun exportTasksAndSleep(session: ZipExportSession) {
+        exportTasksCsvEntry(session)
+        exportSleepNightsCsvEntry(session)
+    }
+
+    private fun writeDataDictionaryEntry(session: ZipExportSession) {
+        session.checkActive()
+        session.reportStage("Writing $FILE_DATA_DICTIONARY")
+        val entry = writeStaticUtf8ZipEntry(
+            zipOut = session.zipOut,
+            entryPath = FILE_DATA_DICTIONARY,
+            content = DataDictionaryGenerator.generate()
+        )
+        session.recordEntry(entry)
+    }
+
+    private suspend fun exportEventsJsonlEntry(session: ZipExportSession) {
+        session.checkActive()
+        session.reportStage("Streaming $FILE_EVENTS_JSONL")
+        session.zipOut.putNextEntry(ZipEntry(FILE_EVENTS_JSONL))
+        val hashingOut = HashingCountingOutputStream(session.zipOut)
+        val writer = BufferedWriter(
+            OutputStreamWriter(hashingOut, StandardCharsets.UTF_8),
+            IO_BUFFER_SIZE
+        )
+
+        var rowCount = 0L
         var offset = 0
         while (true) {
-            currentCoroutineContext().ensureActive()
-            val page = fetchPage(pageSize, offset)
+            session.checkActive()
+            val page = session.dataSource.getEventsPage(
+                session.request.startDate,
+                session.request.endDate,
+                pageSize,
+                offset
+            )
             if (page.isEmpty()) break
-            onPage(page)
+            for (entity in page) {
+                writer.write(json.encodeToString(entity.toEnvelope(json)))
+                writer.write('\n'.code)
+                rowCount++
+            }
+            writer.flush()
             if (page.size < pageSize) break
             offset += page.size
         }
+
+        writer.flush()
+        hashingOut.flush()
+        session.zipOut.closeEntry()
+
+        session.recordEntry(
+            entry = ExportManifestEntry(
+                path = FILE_EVENTS_JSONL,
+                sha256 = hashingOut.sha256Hex(),
+                byteSize = hashingOut.byteCount,
+                rowCount = rowCount
+            ),
+            rowsWritten = rowCount
+        )
     }
 
-    private suspend fun writeUtf8ZipEntry(
+    private suspend fun exportDailyRollupsCsvEntry(session: ZipExportSession) {
+        session.checkActive()
+        session.reportStage("Writing $FILE_DAILY_ROLLUPS_CSV")
+        session.zipOut.putNextEntry(ZipEntry(FILE_DAILY_ROLLUPS_CSV))
+        val hashingOut = HashingCountingOutputStream(session.zipOut)
+        val writer = BufferedWriter(
+            OutputStreamWriter(hashingOut, StandardCharsets.UTF_8),
+            IO_BUFFER_SIZE
+        )
+
+        CsvWriterHelper.writeRow(writer, ROLLUP_CSV_HEADERS)
+        var rowCount = 0L
+        var offset = 0
+        while (true) {
+            session.checkActive()
+            val page = session.dataSource.getDailyRollupsPage(
+                session.request.startDate,
+                session.request.endDate,
+                pageSize,
+                offset
+            )
+            if (page.isEmpty()) break
+            for (entity in page) {
+                val decoded = runCatching {
+                    json.decodeFromString<DailyRollupMetrics>(entity.metrics)
+                }.getOrNull()
+                CsvWriterHelper.writeRow(writer, buildRollupCsvRow(entity, decoded))
+                rowCount++
+            }
+            writer.flush()
+            if (page.size < pageSize) break
+            offset += page.size
+        }
+
+        writer.flush()
+        hashingOut.flush()
+        session.zipOut.closeEntry()
+
+        session.recordEntry(
+            entry = ExportManifestEntry(
+                path = FILE_DAILY_ROLLUPS_CSV,
+                sha256 = hashingOut.sha256Hex(),
+                byteSize = hashingOut.byteCount,
+                rowCount = rowCount
+            ),
+            rowsWritten = rowCount
+        )
+    }
+
+    private suspend fun exportTasksCsvEntry(session: ZipExportSession) {
+        session.checkActive()
+        session.reportStage("Writing $FILE_TASKS_CSV")
+        session.zipOut.putNextEntry(ZipEntry(FILE_TASKS_CSV))
+        val hashingOut = HashingCountingOutputStream(session.zipOut)
+        val writer = BufferedWriter(
+            OutputStreamWriter(hashingOut, StandardCharsets.UTF_8),
+            IO_BUFFER_SIZE
+        )
+
+        CsvWriterHelper.writeRow(writer, TASK_CSV_HEADERS)
+        var rowCount = 0L
+        var offset = 0
+        while (true) {
+            session.checkActive()
+            val page = session.dataSource.getTaskInstancesPage(
+                session.request.startDate,
+                session.request.endDate,
+                pageSize,
+                offset
+            )
+            if (page.isEmpty()) break
+            for (task in page) {
+                CsvWriterHelper.writeRow(
+                    writer,
+                    listOf(
+                        EventEnvelope.CURRENT_SCHEMA_VERSION.toString(),
+                        task.id.toString(),
+                        task.date,
+                        task.templateId?.toString(),
+                        task.title,
+                        task.status,
+                        task.completedTs?.toString(),
+                        task.originDate,
+                        task.daysOverdue.toString(),
+                        task.carryOver.toString(),
+                        task.isExtra.toString()
+                    )
+                )
+                rowCount++
+            }
+            writer.flush()
+            if (page.size < pageSize) break
+            offset += page.size
+        }
+
+        writer.flush()
+        hashingOut.flush()
+        session.zipOut.closeEntry()
+
+        session.recordEntry(
+            entry = ExportManifestEntry(
+                path = FILE_TASKS_CSV,
+                sha256 = hashingOut.sha256Hex(),
+                byteSize = hashingOut.byteCount,
+                rowCount = rowCount
+            ),
+            rowsWritten = rowCount
+        )
+    }
+
+    private suspend fun exportSleepNightsCsvEntry(session: ZipExportSession) {
+        session.checkActive()
+        session.reportStage("Writing $FILE_SLEEP_NIGHTS_CSV")
+        session.zipOut.putNextEntry(ZipEntry(FILE_SLEEP_NIGHTS_CSV))
+        val hashingOut = HashingCountingOutputStream(session.zipOut)
+        val writer = BufferedWriter(
+            OutputStreamWriter(hashingOut, StandardCharsets.UTF_8),
+            IO_BUFFER_SIZE
+        )
+
+        CsvWriterHelper.writeRow(writer, SLEEP_CSV_HEADERS)
+        var rowCount = 0L
+        var offset = 0
+        while (true) {
+            session.checkActive()
+            val page = session.dataSource.getSleepNightsPage(
+                session.request.startDate,
+                session.request.endDate,
+                pageSize,
+                offset
+            )
+            if (page.isEmpty()) break
+            for (night in page) {
+                val durationMs = (night.wakeTs - night.bedTs).coerceAtLeast(0L)
+                CsvWriterHelper.writeRow(
+                    writer,
+                    listOf(
+                        EventEnvelope.CURRENT_SCHEMA_VERSION.toString(),
+                        night.id.toString(),
+                        night.nightDate,
+                        night.bedTs.toString(),
+                        night.wakeTs.toString(),
+                        durationMs.toString(),
+                        night.source,
+                        night.confidence.toString(),
+                        night.verified.toString(),
+                        night.awakenings.toString(),
+                        night.nap.toString(),
+                        night.engineVersion.toString()
+                    )
+                )
+                rowCount++
+            }
+            writer.flush()
+            if (page.size < pageSize) break
+            offset += page.size
+        }
+
+        writer.flush()
+        hashingOut.flush()
+        session.zipOut.closeEntry()
+
+        session.recordEntry(
+            entry = ExportManifestEntry(
+                path = FILE_SLEEP_NIGHTS_CSV,
+                sha256 = hashingOut.sha256Hex(),
+                byteSize = hashingOut.byteCount,
+                rowCount = rowCount
+            ),
+            rowsWritten = rowCount
+        )
+    }
+
+    private suspend fun exportJournalEntriesCsvEntry(session: ZipExportSession) {
+        session.checkActive()
+        session.reportStage("Writing $FILE_JOURNAL_ENTRIES_CSV")
+        session.zipOut.putNextEntry(ZipEntry(FILE_JOURNAL_ENTRIES_CSV))
+        val hashingOut = HashingCountingOutputStream(session.zipOut)
+        val writer = BufferedWriter(
+            OutputStreamWriter(hashingOut, StandardCharsets.UTF_8),
+            IO_BUFFER_SIZE
+        )
+
+        CsvWriterHelper.writeRow(writer, JOURNAL_CSV_HEADERS)
+        var rowCount = 0L
+        var offset = 0
+        while (true) {
+            session.checkActive()
+            val page = session.dataSource.getJournalEntriesPage(
+                session.request.startDate,
+                session.request.endDate,
+                pageSize,
+                offset
+            )
+            if (page.isEmpty()) break
+            for (entry in page) {
+                CsvWriterHelper.writeRow(
+                    writer,
+                    listOf(
+                        EventEnvelope.CURRENT_SCHEMA_VERSION.toString(),
+                        entry.id.toString(),
+                        entry.localDate,
+                        entry.answers,
+                        entry.freeText,
+                        entry.mood?.toString()
+                    )
+                )
+                rowCount++
+            }
+            writer.flush()
+            if (page.size < pageSize) break
+            offset += page.size
+        }
+
+        writer.flush()
+        hashingOut.flush()
+        session.zipOut.closeEntry()
+
+        session.recordEntry(
+            entry = ExportManifestEntry(
+                path = FILE_JOURNAL_ENTRIES_CSV,
+                sha256 = hashingOut.sha256Hex(),
+                byteSize = hashingOut.byteCount,
+                rowCount = rowCount
+            ),
+            rowsWritten = rowCount
+        )
+    }
+
+    private fun exportArchiveFiles(session: ZipExportSession) {
+        if (!session.includeRawEventsAndMirror || session.archiveFiles.isEmpty()) return
+        val copyBuffer = ByteArray(IO_BUFFER_SIZE)
+        for (fileSource in session.archiveFiles) {
+            session.checkActive()
+            val sanitizedPath = sanitizeArchivePath(fileSource.archivePath)
+            session.reportStage("Copying $sanitizedPath")
+            val entry = writeBinaryStreamZipEntry(
+                zipOut = session.zipOut,
+                entryPath = sanitizedPath,
+                openStream = fileSource.openDecryptedStream,
+                copyBuffer = copyBuffer,
+                job = session.job
+            )
+            session.recordEntry(entry)
+        }
+    }
+
+    private fun finalizeZipArchive(session: ZipExportSession): ExportResult {
+        session.checkActive()
+        session.reportStage("Writing $FILE_MANIFEST_JSON")
+        val manifest = ExportManifest(
+            schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+            appVersion = session.appVersion,
+            exportedAtMs = session.exportedAtMs,
+            format = session.request.format.name,
+            startDate = session.request.startDate,
+            endDate = session.request.endDate,
+            includeMedia = session.includeRawEventsAndMirror && session.request.includeMedia,
+            files = session.manifestEntries.toList()
+        )
+        val manifestEntry = writeStaticUtf8ZipEntry(
+            zipOut = session.zipOut,
+            entryPath = FILE_MANIFEST_JSON,
+            content = json.encodeToString(manifest)
+        )
+        session.completedSteps++
+
+        session.zipOut.finish()
+        session.zipOut.flush()
+        session.bufferedOut.flush()
+        session.onProgress(
+            ExportProgress(
+                stage = "Export complete",
+                completedSteps = session.totalSteps,
+                totalSteps = session.totalSteps
+            )
+        )
+
+        val totalBytes = session.manifestEntries.sumOf { it.byteSize } + manifestEntry.byteSize
+        return ExportResult(
+            format = session.request.format,
+            manifest = manifest,
+            totalFiles = session.manifestEntries.size + 1,
+            totalBytesWritten = totalBytes,
+            totalRowsExported = session.totalRowsExported,
+            durationMs = (System.nanoTime() - session.startNanos) / 1_000_000L
+        )
+    }
+
+    private fun writeStaticUtf8ZipEntry(
         zipOut: ZipOutputStream,
         entryPath: String,
-        rowCountProvider: (() -> Long)? = null,
-        block: suspend (BufferedWriter) -> Unit
+        content: String
     ): ExportManifestEntry {
         zipOut.putNextEntry(ZipEntry(entryPath))
         val hashingOut = HashingCountingOutputStream(zipOut)
@@ -491,7 +642,7 @@ class LifeOsExporter(
             OutputStreamWriter(hashingOut, StandardCharsets.UTF_8),
             IO_BUFFER_SIZE
         )
-        block(writer)
+        writer.write(content)
         writer.flush()
         hashingOut.flush()
         zipOut.closeEntry()
@@ -500,21 +651,22 @@ class LifeOsExporter(
             path = entryPath,
             sha256 = hashingOut.sha256Hex(),
             byteSize = hashingOut.byteCount,
-            rowCount = rowCountProvider?.invoke()
+            rowCount = null
         )
     }
 
-    private suspend fun writeBinaryStreamZipEntry(
+    private fun writeBinaryStreamZipEntry(
         zipOut: ZipOutputStream,
         entryPath: String,
         openStream: () -> InputStream,
-        copyBuffer: ByteArray
+        copyBuffer: ByteArray,
+        job: Job?
     ): ExportManifestEntry {
         zipOut.putNextEntry(ZipEntry(entryPath))
         val hashingOut = HashingCountingOutputStream(zipOut)
         openStream().use { input ->
             while (true) {
-                currentCoroutineContext().ensureActive()
+                job?.ensureActive()
                 val bytesRead = input.read(copyBuffer)
                 if (bytesRead <= 0) break
                 hashingOut.write(copyBuffer, 0, bytesRead)
