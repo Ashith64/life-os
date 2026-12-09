@@ -3,6 +3,7 @@ package app.lifeos.core.rollups
 import app.lifeos.collectors.usage.AppSessionPayload
 import app.lifeos.collectors.usage.UsageEventType
 import app.lifeos.core.checkins.CheckInPayload
+import app.lifeos.core.db.entity.SleepNightEntity
 import app.lifeos.core.db.entity.TaskInstanceEntity
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.model.EventStreams
@@ -12,7 +13,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
  * Pure Kotlin aggregator producing [DailyRollupMetrics] for a single logical day
- * from raw events and task instances.
+ * from raw events, task instances, and sleep nights.
  */
 object DailyRollupEngine {
 
@@ -27,7 +28,8 @@ object DailyRollupEngine {
         localDate: String,
         events: List<EventEnvelope>,
         tasks: List<TaskInstanceEntity>,
-        computedAtUtc: Long
+        computedAtUtc: Long,
+        sleepNights: List<SleepNightEntity> = emptyList()
     ): DailyRollupMetrics {
         // 1. Screen events: screen-on duration, screen-on count, and unlock count.
         val screenEvents = events
@@ -129,6 +131,10 @@ object DailyRollupEngine {
             payload.stress?.let { stresses.add(it) }
         }
 
+        // 5. Primary sleep night (nap == false).
+        val primarySleep = sleepNights.firstOrNull { !it.nap }
+        val sleepDurationMs = primarySleep?.let { (it.wakeTs - it.bedTs).coerceAtLeast(0L) }
+
         return DailyRollupMetrics(
             schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
             rollupVersion = DailyRollupMetrics.CURRENT_ROLLUP_VERSION,
@@ -146,7 +152,12 @@ object DailyRollupEngine {
             checkInCount = checkInCount,
             avgMood = moods.takeIf { it.isNotEmpty() }?.average(),
             avgEnergy = energies.takeIf { it.isNotEmpty() }?.average(),
-            avgStress = stresses.takeIf { it.isNotEmpty() }?.average()
+            avgStress = stresses.takeIf { it.isNotEmpty() }?.average(),
+            sleepBedTs = primarySleep?.bedTs,
+            sleepWakeTs = primarySleep?.wakeTs,
+            sleepDurationMs = sleepDurationMs,
+            sleepConfidence = primarySleep?.confidence,
+            sleepVerified = primarySleep?.verified
         )
     }
 }

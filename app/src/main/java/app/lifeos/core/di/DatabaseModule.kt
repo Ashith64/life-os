@@ -7,6 +7,7 @@ import app.lifeos.core.db.dao.DailyRollupDao
 import app.lifeos.core.db.dao.DiagnosticsDao
 import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.db.dao.JournalDao
+import app.lifeos.core.db.dao.SleepNightDao
 import app.lifeos.core.db.dao.TaskDao
 import dagger.Module
 import dagger.Provides
@@ -46,4 +47,7 @@ object DatabaseModule {
 
     @Provides
     fun provideDailyRollupDao(database: LifeOsDatabase): DailyRollupDao = database.dailyRollupDao()
+
+    @Provides
+    fun provideSleepNightDao(database: LifeOsDatabase): SleepNightDao = database.sleepNightDao()
 }

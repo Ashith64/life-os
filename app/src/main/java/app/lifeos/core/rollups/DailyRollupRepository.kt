@@ -2,6 +2,7 @@ package app.lifeos.core.rollups
 
 import app.lifeos.core.db.dao.DailyRollupDao
 import app.lifeos.core.db.dao.EventDao
+import app.lifeos.core.db.dao.SleepNightDao
 import app.lifeos.core.db.dao.TaskDao
 import app.lifeos.core.db.entity.DailyRollupEntity
 import app.lifeos.core.files.DayMirrorRegenerator
@@ -21,6 +22,7 @@ import javax.inject.Singleton
 class DailyRollupRepository @Inject constructor(
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
+    private val sleepNightDao: SleepNightDao,
     private val dailyRollupDao: DailyRollupDao,
     private val dayMirrorRegenerator: DayMirrorRegenerator
 ) {
@@ -33,13 +35,15 @@ class DailyRollupRepository @Inject constructor(
     ): DailyRollupMetrics = withContext(ioDispatcher) {
         val events = eventDao.getByDate(localDate).map { it.toEnvelope(json) }
         val tasks = taskDao.getInstancesForDate(localDate)
+        val sleepNights = sleepNightDao.getNightsForDate(localDate)
         val computedAtUtc = System.currentTimeMillis()
 
         val metrics = DailyRollupEngine.compute(
             localDate = localDate,
             events = events,
             tasks = tasks,
-            computedAtUtc = computedAtUtc
+            computedAtUtc = computedAtUtc,
+            sleepNights = sleepNights
         )
 
         val encodedMetrics = json.encodeToString(metrics)

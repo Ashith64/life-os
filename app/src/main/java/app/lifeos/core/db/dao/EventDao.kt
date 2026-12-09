@@ -31,6 +31,19 @@ interface EventDao {
     )
     suspend fun getByDate(localDate: String): List<EventEntity>
 
+    @Query(
+        """
+        SELECT * FROM events
+        WHERE stream = :stream AND ts_utc BETWEEN :startTs AND :endTs
+        ORDER BY ts_utc ASC
+        """
+    )
+    suspend fun getByStreamAndTimeRange(
+        stream: String,
+        startTs: Long,
+        endTs: Long
+    ): List<EventEntity>
+
     @Query("SELECT MAX(ts_utc) FROM events WHERE stream = :stream")
     suspend fun getLatestTimestampForStream(stream: String): Long?
 }

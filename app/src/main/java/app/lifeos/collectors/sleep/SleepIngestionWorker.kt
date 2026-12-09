@@ -12,6 +12,7 @@ import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.model.EventStreams
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.core.sleep.SleepRepository
 import app.lifeos.core.time.DayCutoff
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -33,7 +34,8 @@ class SleepIngestionWorker @AssistedInject constructor(
     private val database: LifeOsDatabase,
     private val eventDao: EventDao,
     private val preferencesRepository: UserPreferencesRepository,
-    private val dayMirrorRegenerator: DayMirrorRegenerator
+    private val dayMirrorRegenerator: DayMirrorRegenerator,
+    private val sleepRepository: SleepRepository
 ) : CoroutineWorker(appContext, params) {
 
     private val json: Json = EventEnvelope.DefaultJson
@@ -54,6 +56,7 @@ class SleepIngestionWorker @AssistedInject constructor(
 
             val envelopes = mutableListOf<EventEnvelope>()
             val affectedDates = mutableSetOf<String>()
+            val segmentDates = mutableSetOf<String>()
 
             for (segment in batch.segments) {
                 val ts = segment.endTs
@@ -77,6 +80,7 @@ class SleepIngestionWorker @AssistedInject constructor(
                     )
                 )
                 affectedDates.add(localDate)
+                segmentDates.add(localDate)
             }
 
             for (classify in batch.classifies) {
@@ -108,7 +112,15 @@ class SleepIngestionWorker @AssistedInject constructor(
                 eventDao.insertAll(entities)
             }
 
-            for (date in affectedDates.sorted()) {
+            // Late Sleep API segments silently refine unverified auto nights (never confirmed/edited).
+            for (date in segmentDates.sorted()) {
+                sleepRepository.computeAndSaveNight(
+                    nightDate = date,
+                    onlyIfUnverifiedAuto = true
+                )
+            }
+
+            for (date in (affectedDates - segmentDates).sorted()) {
                 dayMirrorRegenerator.regenerateDay(date)
             }
 

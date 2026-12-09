@@ -4,11 +4,13 @@ import android.content.Context
 import app.lifeos.core.db.dao.DailyRollupDao
 import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.db.dao.JournalDao
+import app.lifeos.core.db.dao.SleepNightDao
 import app.lifeos.core.db.dao.TaskDao
 import app.lifeos.core.db.entity.TaskInstanceEntity
 import app.lifeos.core.journal.DayJournalDocument
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.model.toEnvelope
+import app.lifeos.core.sleep.DaySleepDocument
 import app.lifeos.security.StorageCipher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -75,6 +77,7 @@ class DayMirrorRegenerator @Inject constructor(
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
     private val journalDao: JournalDao,
+    private val sleepNightDao: SleepNightDao,
     private val dailyRollupDao: DailyRollupDao,
     private val cipher: StorageCipher
 ) {
@@ -85,6 +88,7 @@ class DayMirrorRegenerator @Inject constructor(
         val events = eventDao.getByDate(localDate).map { it.toEnvelope(json) }
         val tasks = taskDao.getInstancesForDate(localDate)
         val journalEntry = journalDao.getEntryForDate(localDate)
+        val sleepNights = sleepNightDao.getNightsForDate(localDate)
         val rollupJson = dailyRollupDao.getRollup(localDate)?.metrics
 
         val tasksJson = if (tasks.isEmpty()) {
@@ -101,6 +105,12 @@ class DayMirrorRegenerator @Inject constructor(
             json.encodeToString(doc)
         }
 
+        val sleepJson = if (sleepNights.isEmpty()) {
+            null
+        } else {
+            json.encodeToString(DaySleepDocument.fromEntities(localDate, sleepNights))
+        }
+
         val rootDir = File(context.filesDir, ROOT_DIR_NAME)
         val writer = DayFileWriter(rootDir = rootDir, cipher = cipher, json = json)
 
@@ -110,6 +120,7 @@ class DayMirrorRegenerator @Inject constructor(
                 events = events,
                 tasksJson = tasksJson,
                 journalJson = journalJson,
+                sleepJson = sleepJson,
                 rollupJson = rollupJson
             )
         )

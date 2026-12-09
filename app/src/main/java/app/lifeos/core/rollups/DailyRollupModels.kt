@@ -49,9 +49,19 @@ data class DailyRollupMetrics(
     @SerialName("avg_energy")
     val avgEnergy: Double? = null,
     @SerialName("avg_stress")
-    val avgStress: Double? = null
+    val avgStress: Double? = null,
+    @SerialName("sleep_bed_ts")
+    val sleepBedTs: Long? = null,
+    @SerialName("sleep_wake_ts")
+    val sleepWakeTs: Long? = null,
+    @SerialName("sleep_duration_ms")
+    val sleepDurationMs: Long? = null,
+    @SerialName("sleep_confidence")
+    val sleepConfidence: Float? = null,
+    @SerialName("sleep_verified")
+    val sleepVerified: Boolean? = null
 ) {
     companion object {
-        const val CURRENT_ROLLUP_VERSION = 1
+        const val CURRENT_ROLLUP_VERSION = 2
     }
 }
