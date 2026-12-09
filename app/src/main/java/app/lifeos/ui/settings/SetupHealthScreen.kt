@@ -1,5 +1,6 @@
 package app.lifeos.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,10 +21,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.lifeos.core.permissions.DeviceHealthChecker
 import app.lifeos.security.BiometricCapability
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
@@ -34,7 +45,8 @@ private data class HealthCheckItem(
     val description: String,
     val statusLabel: String,
     val isReady: Boolean,
-    val isStub: Boolean
+    val isStub: Boolean,
+    val onClick: (() -> Unit)? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,30 +56,58 @@ fun SetupHealthScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var healthStatus by remember(context) {
+        mutableStateOf(DeviceHealthChecker.check(context))
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                healthStatus = DeviceHealthChecker.check(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val checks = listOf(
         HealthCheckItem(
             id = "biometric",
             title = "Biometric & Screen Lock",
             description = biometricCapability.label,
-            statusLabel = if (biometricCapability.canAuthenticate) "READY" else "ACTION NEEDED",
+            statusLabel = if (biometricCapability.canAuthenticate) "GRANTED" else "ACTION NEEDED",
             isReady = biometricCapability.canAuthenticate,
             isStub = false
         ),
         HealthCheckItem(
             id = "usage_access",
             title = "Usage Access (Screen Time)",
-            description = "Required to collect app sessions and screen unlocks.",
-            statusLabel = "PHASE 3",
-            isReady = false,
-            isStub = true
+            description = if (healthStatus.hasUsageAccess) {
+                "Collecting app sessions and screen unlocks. Tap to review in Settings."
+            } else {
+                "Required to collect app sessions and screen unlocks. Tap to grant in Settings."
+            },
+            statusLabel = if (healthStatus.hasUsageAccess) "GRANTED" else "ACTION NEEDED",
+            isReady = healthStatus.hasUsageAccess,
+            isStub = false,
+            onClick = { DeviceHealthChecker.openUsageAccessSettings(context) }
         ),
         HealthCheckItem(
             id = "battery_unrestricted",
             title = "Unrestricted Battery",
-            description = "Prevents One UI from sleeping background WorkManager collectors.",
-            statusLabel = "PHASE 3",
-            isReady = false,
-            isStub = true
+            description = if (healthStatus.isIgnoringBatteryOptimizations) {
+                "Battery optimizations disabled for reliable background collection. Tap to review."
+            } else {
+                "Prevents One UI from sleeping background WorkManager collectors. Tap to allow."
+            },
+            statusLabel = if (healthStatus.isIgnoringBatteryOptimizations) "GRANTED" else "ACTION NEEDED",
+            isReady = healthStatus.isIgnoringBatteryOptimizations,
+            isStub = false,
+            onClick = { DeviceHealthChecker.openBatteryOptimizationSettings(context) }
         ),
         HealthCheckItem(
             id = "activity_recognition",
@@ -158,10 +198,18 @@ private fun HealthCheckCard(
         else -> MaterialTheme.colorScheme.onErrorContainer
     }
 
+    val cardModifier = if (item.onClick != null) {
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = item.onClick)
+    } else {
+        Modifier.fillMaxWidth()
+    }
+
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
+        modifier = cardModifier
     ) {
         Row(
             modifier = Modifier.padding(
