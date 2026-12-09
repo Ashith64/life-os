@@ -3,6 +3,7 @@ package app.lifeos.core.di
 import android.content.Context
 import androidx.room.Room
 import app.lifeos.core.db.LifeOsDatabase
+import app.lifeos.core.db.dao.DailyRollupDao
 import app.lifeos.core.db.dao.DiagnosticsDao
 import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.db.dao.JournalDao
@@ -42,4 +43,7 @@ object DatabaseModule {
 
     @Provides
     fun provideJournalDao(database: LifeOsDatabase): JournalDao = database.journalDao()
+
+    @Provides
+    fun provideDailyRollupDao(database: LifeOsDatabase): DailyRollupDao = database.dailyRollupDao()
 }

@@ -1,0 +1,152 @@
+package app.lifeos.core.rollups
+
+import app.lifeos.collectors.usage.AppSessionPayload
+import app.lifeos.collectors.usage.UsageEventType
+import app.lifeos.core.checkins.CheckInPayload
+import app.lifeos.core.db.entity.TaskInstanceEntity
+import app.lifeos.core.model.EventEnvelope
+import app.lifeos.core.model.EventStreams
+import app.lifeos.core.tasks.TaskStatus
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+
+/**
+ * Pure Kotlin aggregator producing [DailyRollupMetrics] for a single logical day
+ * from raw events and task instances.
+ */
+object DailyRollupEngine {
+
+    private val json: Json = EventEnvelope.DefaultJson
+
+    private data class AppAccumulator(
+        var durationMs: Long = 0L,
+        var sessionCount: Int = 0
+    )
+
+    fun compute(
+        localDate: String,
+        events: List<EventEnvelope>,
+        tasks: List<TaskInstanceEntity>,
+        computedAtUtc: Long
+    ): DailyRollupMetrics {
+        // 1. Screen events: screen-on duration, screen-on count, and unlock count.
+        val screenEvents = events
+            .filter { it.stream == EventStreams.SCREEN }
+            .sortedWith(compareBy<EventEnvelope>({ it.tsUtc }, { it.id }))
+
+        var totalScreenOnMs = 0L
+        var screenOnStartTs: Long? = null
+        var screenOnCount = 0
+        var unlockCount = 0
+
+        for (event in screenEvents) {
+            when (event.type) {
+                UsageEventType.SCREEN_INTERACTIVE.name -> {
+                    screenOnCount++
+                    if (screenOnStartTs == null) {
+                        screenOnStartTs = event.tsUtc
+                    }
+                }
+
+                UsageEventType.SCREEN_NON_INTERACTIVE.name,
+                UsageEventType.DEVICE_SHUTDOWN.name -> {
+                    val start = screenOnStartTs
+                    if (start != null) {
+                        totalScreenOnMs += (event.tsUtc - start).coerceAtLeast(0L)
+                        screenOnStartTs = null
+                    }
+                }
+
+                UsageEventType.KEYGUARD_HIDDEN.name -> {
+                    unlockCount++
+                }
+            }
+        }
+
+        // 2. App sessions: total foreground duration and per-app breakdown.
+        val appSessions = events.filter { it.stream == EventStreams.APP_SESSION }
+        val appTotals = mutableMapOf<String, AppAccumulator>()
+        var totalAppForegroundMs = 0L
+
+        for (event in appSessions) {
+            val payload = runCatching {
+                json.decodeFromJsonElement<AppSessionPayload>(event.payload)
+            }.getOrNull() ?: continue
+
+            val duration = payload.durationMs.coerceAtLeast(0L)
+            if (payload.packageName.isBlank() || duration == 0L) continue
+
+            totalAppForegroundMs += duration
+            val acc = appTotals.getOrPut(payload.packageName) { AppAccumulator() }
+            acc.durationMs += duration
+            acc.sessionCount += 1
+        }
+
+        val topApps = appTotals.entries
+            .map { (pkg, acc) ->
+                AppUsageSummary(
+                    packageName = pkg,
+                    durationMs = acc.durationMs,
+                    sessionCount = acc.sessionCount
+                )
+            }
+            .sortedWith(
+                compareByDescending<AppUsageSummary> { it.durationMs }
+                    .thenByDescending { it.sessionCount }
+                    .thenBy { it.packageName }
+            )
+
+        // 3. Tasks breakdown.
+        var tasksDone = 0
+        var tasksDoneLate = 0
+        var tasksMissed = 0
+        var tasksOpen = 0
+
+        for (task in tasks) {
+            when (task.status) {
+                TaskStatus.DONE -> tasksDone++
+                TaskStatus.DONE_LATE -> tasksDoneLate++
+                TaskStatus.MISSED -> tasksMissed++
+                TaskStatus.OPEN -> tasksOpen++
+            }
+        }
+
+        // 4. Check-ins averages.
+        val checkInEvents = events.filter { it.stream == EventStreams.CHECKIN }
+        val moods = mutableListOf<Int>()
+        val energies = mutableListOf<Int>()
+        val stresses = mutableListOf<Int>()
+        var checkInCount = 0
+
+        for (event in checkInEvents) {
+            val payload = runCatching {
+                json.decodeFromJsonElement<CheckInPayload>(event.payload)
+            }.getOrNull() ?: continue
+
+            checkInCount++
+            payload.mood?.let { moods.add(it) }
+            payload.energy?.let { energies.add(it) }
+            payload.stress?.let { stresses.add(it) }
+        }
+
+        return DailyRollupMetrics(
+            schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+            rollupVersion = DailyRollupMetrics.CURRENT_ROLLUP_VERSION,
+            localDate = localDate,
+            computedAtUtc = computedAtUtc,
+            totalScreenOnMs = totalScreenOnMs,
+            totalAppForegroundMs = totalAppForegroundMs,
+            unlockCount = unlockCount,
+            screenOnCount = screenOnCount,
+            topApps = topApps,
+            tasksDone = tasksDone,
+            tasksDoneLate = tasksDoneLate,
+            tasksMissed = tasksMissed,
+            tasksOpen = tasksOpen,
+            checkInCount = checkInCount,
+            avgMood = moods.takeIf { it.isNotEmpty() }?.average(),
+            avgEnergy = energies.takeIf { it.isNotEmpty() }?.average(),
+            avgStress = stresses.takeIf { it.isNotEmpty() }?.average()
+        )
+    }
+}

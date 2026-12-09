@@ -1,6 +1,7 @@
 package app.lifeos.core.files
 
 import android.content.Context
+import app.lifeos.core.db.dao.DailyRollupDao
 import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.db.dao.JournalDao
 import app.lifeos.core.db.dao.TaskDao
@@ -74,6 +75,7 @@ class DayMirrorRegenerator @Inject constructor(
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
     private val journalDao: JournalDao,
+    private val dailyRollupDao: DailyRollupDao,
     private val cipher: StorageCipher
 ) {
     private val json: Json = EventEnvelope.DefaultJson
@@ -83,6 +85,7 @@ class DayMirrorRegenerator @Inject constructor(
         val events = eventDao.getByDate(localDate).map { it.toEnvelope(json) }
         val tasks = taskDao.getInstancesForDate(localDate)
         val journalEntry = journalDao.getEntryForDate(localDate)
+        val rollupJson = dailyRollupDao.getRollup(localDate)?.metrics
 
         val tasksJson = if (tasks.isEmpty()) {
             null
@@ -106,7 +109,8 @@ class DayMirrorRegenerator @Inject constructor(
                 localDate = localDate,
                 events = events,
                 tasksJson = tasksJson,
-                journalJson = journalJson
+                journalJson = journalJson,
+                rollupJson = rollupJson
             )
         )
     }

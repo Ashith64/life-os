@@ -2,6 +2,7 @@ package app.lifeos.core.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import app.lifeos.core.db.dao.DailyRollupDao
 import app.lifeos.core.db.dao.DiagnosticsDao
 import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.db.dao.JournalDao
@@ -42,6 +43,8 @@ abstract class LifeOsDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
 
     abstract fun journalDao(): JournalDao
+
+    abstract fun dailyRollupDao(): DailyRollupDao
 
     companion object {
         const val DATABASE_NAME = "life_os.db"

@@ -8,6 +8,7 @@ import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.model.EventStreams
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.core.rollups.DailyRollupRepository
 import app.lifeos.core.time.DayCutoff
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,7 @@ class UsageCollectorCoordinator @Inject constructor(
     private val batterySnapshotReader: BatterySnapshotReader,
     private val collectorStateStore: CollectorStateStore,
     private val preferencesRepository: UserPreferencesRepository,
+    private val dailyRollupRepository: DailyRollupRepository,
     private val dayMirrorRegenerator: DayMirrorRegenerator
 ) {
     private val mutex = Mutex()
@@ -153,6 +155,7 @@ class UsageCollectorCoordinator @Inject constructor(
                 }
 
                 for (date in affectedDates.sorted()) {
+                    dailyRollupRepository.rebuildDay(date, regenerateMirror = false)
                     dayMirrorRegenerator.regenerateDay(date)
                 }
 

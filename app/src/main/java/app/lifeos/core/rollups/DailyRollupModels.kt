@@ -1,0 +1,57 @@
+package app.lifeos.core.rollups
+
+import app.lifeos.core.model.EventEnvelope
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class AppUsageSummary(
+    @SerialName("package_name")
+    val packageName: String,
+    @SerialName("duration_ms")
+    val durationMs: Long,
+    @SerialName("session_count")
+    val sessionCount: Int
+)
+
+@Serializable
+data class DailyRollupMetrics(
+    @SerialName("schema_version")
+    val schemaVersion: Int = EventEnvelope.CURRENT_SCHEMA_VERSION,
+    @SerialName("rollup_version")
+    val rollupVersion: Int = CURRENT_ROLLUP_VERSION,
+    @SerialName("local_date")
+    val localDate: String,
+    @SerialName("computed_at_utc")
+    val computedAtUtc: Long,
+    @SerialName("total_screen_on_ms")
+    val totalScreenOnMs: Long = 0L,
+    @SerialName("total_app_foreground_ms")
+    val totalAppForegroundMs: Long = 0L,
+    @SerialName("unlock_count")
+    val unlockCount: Int = 0,
+    @SerialName("screen_on_count")
+    val screenOnCount: Int = 0,
+    @SerialName("top_apps")
+    val topApps: List<AppUsageSummary> = emptyList(),
+    @SerialName("tasks_done")
+    val tasksDone: Int = 0,
+    @SerialName("tasks_done_late")
+    val tasksDoneLate: Int = 0,
+    @SerialName("tasks_missed")
+    val tasksMissed: Int = 0,
+    @SerialName("tasks_open")
+    val tasksOpen: Int = 0,
+    @SerialName("checkin_count")
+    val checkInCount: Int = 0,
+    @SerialName("avg_mood")
+    val avgMood: Double? = null,
+    @SerialName("avg_energy")
+    val avgEnergy: Double? = null,
+    @SerialName("avg_stress")
+    val avgStress: Double? = null
+) {
+    companion object {
+        const val CURRENT_ROLLUP_VERSION = 1
+    }
+}

@@ -7,6 +7,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import app.lifeos.core.rollups.NightlyRollupWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -36,6 +37,19 @@ class UsageWorkScheduler @Inject constructor(
         )
     }
 
+    fun scheduleNightlyRollupWorker() {
+        val nightlyRequest = PeriodicWorkRequestBuilder<NightlyRollupWorker>(
+            ROLLUP_INTERVAL_HOURS,
+            TimeUnit.HOURS
+        ).build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            UNIQUE_NIGHTLY_ROLLUP_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            nightlyRequest
+        )
+    }
+
     fun enqueueImmediateCatchUp(source: String = UsageCollectorWorker.SOURCE_APP_OPEN) {
         val catchUpRequest = OneTimeWorkRequestBuilder<UsageCollectorWorker>()
             .setInputData(
@@ -54,7 +68,9 @@ class UsageWorkScheduler @Inject constructor(
 
     companion object {
         private const val PERIODIC_INTERVAL_MINUTES = 15L
+        private const val ROLLUP_INTERVAL_HOURS = 24L
         const val UNIQUE_PERIODIC_WORK_NAME = "life_os_usage_collector_periodic"
+        const val UNIQUE_NIGHTLY_ROLLUP_WORK_NAME = "life_os_nightly_rollup_periodic"
         const val UNIQUE_CATCHUP_WORK_NAME = "life_os_usage_collector_catchup"
     }
 }
