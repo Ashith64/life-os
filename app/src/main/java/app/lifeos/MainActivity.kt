@@ -1,0 +1,129 @@
+package app.lifeos
+
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.lifeos.core.prefs.ThemeMode
+import app.lifeos.security.BiometricAuthHelper
+import app.lifeos.ui.lock.LockScreen
+import app.lifeos.ui.lock.LockViewModel
+import app.lifeos.ui.navigation.LifeOsAppShell
+import app.lifeos.ui.settings.MoreViewModel
+import app.lifeos.ui.theme.LifeOsTheme
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
+class MainActivity : FragmentActivity() {
+
+    private val lockViewModel: LockViewModel by viewModels()
+    private val moreViewModel: MoreViewModel by viewModels()
+    private var isPromptShowing: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // Enforce FLAG_SECURE before any UI renders (blocks screenshots & Recents previews).
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        enableEdgeToEdge()
+
+        setContent {
+            val lockUiState by lockViewModel.uiState.collectAsStateWithLifecycle()
+            val userPreferences by moreViewModel.preferences.collectAsStateWithLifecycle()
+
+            val darkTheme = when (userPreferences.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            LaunchedEffect(
+                lockUiState.isLocked,
+                lockUiState.pendingAutoPrompt,
+                lockUiState.capability
+            ) {
+                if (
+                    lockUiState.isLocked &&
+                    lockUiState.pendingAutoPrompt &&
+                    lockUiState.capability.canAuthenticate
+                ) {
+                    lockViewModel.consumeAutoPrompt()
+                    launchBiometricPrompt()
+                }
+            }
+
+            LifeOsTheme(
+                darkTheme = darkTheme,
+                amoledDark = userPreferences.amoledDark
+            ) {
+                if (lockUiState.isLocked) {
+                    LockScreen(
+                        uiState = lockUiState,
+                        onUnlockClick = { launchBiometricPrompt() }
+                    )
+                } else {
+                    LifeOsAppShell(
+                        userPreferences = userPreferences,
+                        biometricCapability = lockUiState.capability,
+                        onSelectDayCutoffHour = moreViewModel::setDayCutoffHour,
+                        onSelectThemeMode = moreViewModel::setThemeMode,
+                        onToggleAmoledDark = moreViewModel::setAmoledDark,
+                        onLockNow = lockViewModel::onManualLock
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val capability = BiometricAuthHelper.checkCapability(applicationContext)
+        lockViewModel.updateCapability(capability)
+        lockViewModel.onForegrounded(nowMs = SystemClock.elapsedRealtime())
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lockViewModel.onBackgrounded(
+            isChangingConfigurations = isChangingConfigurations,
+            nowMs = SystemClock.elapsedRealtime()
+        )
+    }
+
+    override fun onDestroy() {
+        isPromptShowing = false
+        super.onDestroy()
+    }
+
+    private fun launchBiometricPrompt() {
+        if (isPromptShowing) return
+        val capability = BiometricAuthHelper.checkCapability(applicationContext)
+        lockViewModel.updateCapability(capability)
+        if (!capability.canAuthenticate) return
+
+        isPromptShowing = true
+        BiometricAuthHelper.authenticate(
+            activity = this,
+            title = "Unlock Life OS",
+            subtitle = "Use fingerprint or device PIN / pattern / password",
+            onSuccess = {
+                isPromptShowing = false
+                lockViewModel.onAuthSuccess()
+            },
+            onFailure = {
+                lockViewModel.onAuthFailure()
+            },
+            onError = { errorCode, errString ->
+                isPromptShowing = false
+                lockViewModel.onAuthError(errorCode, errString)
+            }
+        )
+    }
+}
