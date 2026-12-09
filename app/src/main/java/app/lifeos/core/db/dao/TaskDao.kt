@@ -59,4 +59,20 @@ interface TaskDao {
 
     @Query("DELETE FROM task_instances WHERE id = :id")
     suspend fun deleteInstanceById(id: Long)
+
+    @Query(
+        """
+        SELECT * FROM task_instances
+        WHERE (:startDate IS NULL OR date >= :startDate)
+          AND (:endDate IS NULL OR date <= :endDate)
+        ORDER BY date ASC, is_extra ASC, id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getInstancesPageInDateRange(
+        startDate: String?,
+        endDate: String?,
+        limit: Int,
+        offset: Int
+    ): List<TaskInstanceEntity>
 }

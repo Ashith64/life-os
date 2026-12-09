@@ -70,4 +70,20 @@ interface SleepNightDao {
         """
     )
     suspend fun deleteAutoNightsForDate(nightDate: String)
+
+    @Query(
+        """
+        SELECT * FROM sleep_nights
+        WHERE (:startDate IS NULL OR night_date >= :startDate)
+          AND (:endDate IS NULL OR night_date <= :endDate)
+        ORDER BY night_date ASC, nap ASC, bed_ts ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getNightsPageInDateRange(
+        startDate: String?,
+        endDate: String?,
+        limit: Int,
+        offset: Int
+    ): List<SleepNightEntity>
 }

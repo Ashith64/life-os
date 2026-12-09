@@ -30,4 +30,20 @@ interface DailyRollupDao {
 
     @Query("SELECT * FROM daily_rollups ORDER BY local_date DESC LIMIT 1")
     fun observeLatestRollup(): Flow<DailyRollupEntity?>
+
+    @Query(
+        """
+        SELECT * FROM daily_rollups
+        WHERE (:startDate IS NULL OR local_date >= :startDate)
+          AND (:endDate IS NULL OR local_date <= :endDate)
+        ORDER BY local_date ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getPageInDateRange(
+        startDate: String?,
+        endDate: String?,
+        limit: Int,
+        offset: Int
+    ): List<DailyRollupEntity>
 }
