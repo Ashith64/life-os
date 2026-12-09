@@ -1,0 +1,2 @@
+{"id":"vec-ev-1","ts_utc":1765320000000,"tz_offset_min":330,"local_date":"2026-12-10","stream":"screen","type":"SCREEN_INTERACTIVE","payload":{"package_name":"android"},"source":"usage_stats","schema_version":1,"app_version":"0.1.0-alpha01"}
+{"id":"vec-ev-2","ts_utc":1765320060000,"tz_offset_min":330,"local_date":"2026-12-10","stream":"screen","type":"KEYGUARD_HIDDEN","payload":{"package_name":"android"},"source":"usage_stats","schema_version":1,"app_version":"0.1.0-alpha01"}
