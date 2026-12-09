@@ -1,0 +1,36 @@
+package app.lifeos.core.db.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import app.lifeos.core.db.entity.EventEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface EventDao {
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(events: List<EventEntity>)
+
+    @Query(
+        """
+        SELECT * FROM events
+        WHERE local_date = :localDate AND stream = :stream
+        ORDER BY ts_utc ASC
+        """
+    )
+    fun observeByDateAndStream(localDate: String, stream: String): Flow<List<EventEntity>>
+
+    @Query(
+        """
+        SELECT * FROM events
+        WHERE local_date = :localDate
+        ORDER BY ts_utc ASC
+        """
+    )
+    suspend fun getByDate(localDate: String): List<EventEntity>
+
+    @Query("SELECT MAX(ts_utc) FROM events WHERE stream = :stream")
+    suspend fun getLatestTimestampForStream(stream: String): Long?
+}
