@@ -72,6 +72,8 @@ import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
 import app.lifeos.ui.today.TodayScreen
 import app.lifeos.ui.today.TodayViewModel
+import app.lifeos.ui.trends.WeeklyTrendsScreen
+import app.lifeos.ui.trends.WeeklyTrendsViewModel
 
 private data class TimePreset(
     val hour: Int,
@@ -180,6 +182,7 @@ fun LifeOsAppShell(
                     onSelectStress = todayViewModel::selectStress,
                     onToggleTag = todayViewModel::toggleTag,
                     onSubmitCheckIn = todayViewModel::submitCheckIn,
+                    onOpenWeeklyTrends = { navController.navigate(NestedRoutes.WEEKLY_TRENDS) },
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) }
                 )
             }
@@ -315,6 +318,16 @@ fun LifeOsAppShell(
                 UsageDebugScreen(
                     uiState = debugState,
                     onRunCatchUpNow = debugViewModel::runCatchUpAndRebuildNow,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(NestedRoutes.WEEKLY_TRENDS) {
+                val trendsViewModel: WeeklyTrendsViewModel = hiltViewModel()
+                val trendsState by trendsViewModel.uiState.collectAsStateWithLifecycle()
+                WeeklyTrendsScreen(
+                    uiState = trendsState,
+                    onSelectWindowDays = trendsViewModel::selectWindowDays,
+                    onSelectDate = trendsViewModel::selectDate,
                     onBack = { navController.popBackStack() }
                 )
             }

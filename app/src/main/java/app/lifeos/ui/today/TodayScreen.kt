@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lifeos.core.checkins.CheckInRecord
 import app.lifeos.core.db.entity.TaskInstanceEntity
+import app.lifeos.core.rollups.WeeklyTrendsReport
 import app.lifeos.core.tasks.TaskStatus
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
@@ -67,16 +70,24 @@ fun TodayScreen(
     onSelectStress: (Int) -> Unit,
     onToggleTag: (String) -> Unit,
     onSubmitCheckIn: () -> Unit,
+    onOpenWeeklyTrends: () -> Unit = {},
     onOpenDriveBackup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var extraTaskInput by rememberSaveable { mutableStateOf("") }
 
-    val completedCount = uiState.todayTasks.count {
-        it.status == TaskStatus.DONE || it.status == TaskStatus.DONE_LATE
+    val glance = uiState.glance
+    val pendingTasksCount = (glance.tasksTotalCount - glance.tasksDoneCount).coerceAtLeast(0)
+    val overdueCount = uiState.todayTasks.count {
+        it.status == TaskStatus.OPEN && it.daysOverdue > 0
     }
-    val totalCount = uiState.todayTasks.size
-    val latestCheckIn = uiState.todayCheckIns.lastOrNull()
+    val tasksSubtitle = when {
+        glance.tasksTotalCount == 0 -> "No tasks today"
+        overdueCount > 0 -> "$pendingTasksCount open • $overdueCount overdue"
+        pendingTasksCount == 0 -> "All tasks done"
+        else -> "$pendingTasksCount pending"
+    }
+    val hasDriveStrip = !uiState.driveSyncStatusText.isNullOrBlank()
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -110,8 +121,8 @@ fun TodayScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
         ) {
-            // 1. Glance summary row (2-column Mindful grid)
-            item(key = "glance_row") {
+            // 1. 2x2 Mindful grouped glance grid (backed by daily_rollups only)
+            item(key = "glance_row_top") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
@@ -126,14 +137,18 @@ fun TodayScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "$completedCount / $totalCount",
+                                text = glance.sleepDurationFormatted,
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Tasks done",
+                                text = "Sleep • ${glance.sleepSubtitle}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -148,26 +163,106 @@ fun TodayScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = latestCheckIn?.let { formatCheckInSummary(it) } ?: "—",
+                                text = glance.screenTimeFormatted,
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Check-ins (${uiState.todayCheckIns.size})",
+                                text = "Screen • ${glance.screenSubtitle}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
 
-            // 1b. Compact Drive Backup status strip
-            if (!uiState.driveSyncStatusText.isNullOrBlank()) {
+            item(key = "glance_row_bottom") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
+                ) {
+                    Surface(
+                        shape = LifeOsGroupedShapes.GridBottomLeft,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${glance.tasksDoneCount} / ${glance.tasksTotalCount}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = tasksSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (overdueCount > 0) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = LifeOsGroupedShapes.GridBottomRight,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = glance.moodEnergySummary,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Check-ins (${glance.checkInCount})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 1b. Compact Weekly Trends card
+            item(key = "weekly_trends_preview_card") {
+                WeeklyTrendsPreviewCard(
+                    report = uiState.weeklyTrendsPreview,
+                    shape = if (hasDriveStrip) {
+                        LifeOsGroupedShapes.VerticalTop
+                    } else {
+                        LifeOsGroupedShapes.SingleItem
+                    },
+                    onClick = onOpenWeeklyTrends,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            // 1c. Compact Drive Backup status strip
+            if (hasDriveStrip) {
                 item(key = "drive_sync_status_strip") {
                     DriveSyncStatusStrip(
-                        statusText = uiState.driveSyncStatusText,
+                        statusText = uiState.driveSyncStatusText.orEmpty(),
                         hasError = uiState.driveSyncHasError,
                         onClick = onOpenDriveBackup
                     )
@@ -393,6 +488,76 @@ fun TodayScreen(
 }
 
 @Composable
+private fun WeeklyTrendsPreviewCard(
+    report: WeeklyTrendsReport,
+    shape: Shape,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val summaryParts = buildList {
+        if (report.sleepDuration.hasEnoughData) {
+            add("Sleep ${report.sleepDuration.formattedValue}")
+        }
+        if (report.screenTime.hasEnoughData) {
+            add("Screen ${report.screenTime.formattedValue}")
+        }
+        if (report.taskCompletion.hasEnoughData) {
+            add("Tasks ${report.taskCompletion.formattedValue}")
+        }
+    }
+    val subtitle = if (summaryParts.isNotEmpty()) {
+        summaryParts.joinToString(" • ")
+    } else {
+        "7-day averages: not enough data yet"
+    }
+
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                vertical = LifeOsDimens.ListTileVerticalPadding
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Weekly Trends",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 private fun DriveSyncStatusStrip(
     statusText: String,
     hasError: Boolean,
@@ -607,14 +772,6 @@ private fun CheckInHistoryRow(
             )
         }
     }
-}
-
-private fun formatCheckInSummary(record: CheckInRecord): String {
-    return buildList {
-        record.mood?.let { add("M$it") }
-        record.energy?.let { add("E$it") }
-        record.stress?.let { add("S$it") }
-    }.joinToString(" ")
 }
 
 private val TIME_FORMATTER: DateTimeFormatter =
