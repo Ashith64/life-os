@@ -1,0 +1,60 @@
+package app.lifeos.collectors.usage
+
+import android.content.Context
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class UsageWorkScheduler @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+
+    fun schedulePeriodicUsageCollector() {
+        val periodicRequest = PeriodicWorkRequestBuilder<UsageCollectorWorker>(
+            PERIODIC_INTERVAL_MINUTES,
+            TimeUnit.MINUTES
+        )
+            .setInputData(
+                workDataOf(
+                    UsageCollectorWorker.KEY_SOURCE to UsageCollectorWorker.SOURCE_PERIODIC
+                )
+            )
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            UNIQUE_PERIODIC_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            periodicRequest
+        )
+    }
+
+    fun enqueueImmediateCatchUp(source: String = UsageCollectorWorker.SOURCE_APP_OPEN) {
+        val catchUpRequest = OneTimeWorkRequestBuilder<UsageCollectorWorker>()
+            .setInputData(
+                workDataOf(
+                    UsageCollectorWorker.KEY_SOURCE to source
+                )
+            )
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            UNIQUE_CATCHUP_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            catchUpRequest
+        )
+    }
+
+    companion object {
+        private const val PERIODIC_INTERVAL_MINUTES = 15L
+        const val UNIQUE_PERIODIC_WORK_NAME = "life_os_usage_collector_periodic"
+        const val UNIQUE_CATCHUP_WORK_NAME = "life_os_usage_collector_catchup"
+    }
+}

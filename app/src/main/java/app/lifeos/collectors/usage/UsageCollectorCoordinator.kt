@@ -1,0 +1,187 @@
+package app.lifeos.collectors.usage
+
+import androidx.room.withTransaction
+import app.lifeos.BuildConfig
+import app.lifeos.core.db.LifeOsDatabase
+import app.lifeos.core.db.dao.EventDao
+import app.lifeos.core.files.DayMirrorRegenerator
+import app.lifeos.core.model.EventEnvelope
+import app.lifeos.core.model.EventStreams
+import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.core.time.DayCutoff
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Serializable
+data class HeartbeatPayload(
+    @SerialName("source")
+    val source: String,
+    @SerialName("usage_event_count")
+    val usageEventCount: Int,
+    @SerialName("session_count")
+    val sessionCount: Int,
+    @SerialName("usage_access_granted")
+    val usageAccessGranted: Boolean
+)
+
+data class UsageCollectionRunResult(
+    val succeeded: Boolean,
+    val usageEventsStored: Int = 0,
+    val sessionsStored: Int = 0,
+    val affectedDates: Set<String> = emptySet(),
+    val errorSummary: String? = null
+)
+
+@Singleton
+class UsageCollectorCoordinator @Inject constructor(
+    private val database: LifeOsDatabase,
+    private val eventDao: EventDao,
+    private val usageStatsReader: UsageStatsReader,
+    private val batterySnapshotReader: BatterySnapshotReader,
+    private val collectorStateStore: CollectorStateStore,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val dayMirrorRegenerator: DayMirrorRegenerator
+) {
+    private val mutex = Mutex()
+    private val json: Json = EventEnvelope.DefaultJson
+
+    suspend fun collectNow(source: String): UsageCollectionRunResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val runTs = System.currentTimeMillis()
+            try {
+                val previous = collectorStateStore.readSnapshot()
+                val prefs = preferencesRepository.preferences.first()
+                val cutoffHour = prefs.dayCutoffHour
+                val zoneRules = ZoneId.systemDefault().rules
+                val tzOffsetProvider: (Long) -> Int = { tsUtc ->
+                    zoneRules.getOffset(Instant.ofEpochMilli(tsUtc)).totalSeconds / 60
+                }
+
+                val hasUsageAccess = usageStatsReader.hasUsageAccess()
+                val queryStartMs = if (previous.watermarkTsUtc > 0L) {
+                    (previous.watermarkTsUtc - WATERMARK_OVERLAP_MS).coerceAtLeast(0L)
+                } else {
+                    (runTs - INITIAL_LOOKBACK_MS).coerceAtLeast(0L)
+                }
+
+                val rawEvents = if (hasUsageAccess) {
+                    usageStatsReader.queryEvents(queryStartMs, runTs)
+                } else {
+                    emptyList()
+                }
+
+                val engineOutput = UsageCollectorEngine.process(
+                    rawEvents = rawEvents,
+                    previousState = previous.openSessionState,
+                    tzOffsetMinProvider = tzOffsetProvider,
+                    cutoffHour = cutoffHour,
+                    appVersion = BuildConfig.VERSION_NAME
+                )
+
+                val runTzOffsetMin = tzOffsetProvider(runTs)
+                val runLocalDate = DayCutoff.deriveLocalDate(runTs, runTzOffsetMin, cutoffHour)
+
+                val batteryEvent = batterySnapshotReader.captureSnapshot(
+                    nowUtcMs = runTs,
+                    tzOffsetMin = runTzOffsetMin,
+                    cutoffHour = cutoffHour,
+                    appVersion = BuildConfig.VERSION_NAME
+                )
+
+                val heartbeatEvent = EventEnvelope(
+                    id = UUID.randomUUID().toString(),
+                    tsUtc = runTs,
+                    tzOffsetMin = runTzOffsetMin,
+                    localDate = runLocalDate,
+                    stream = EventStreams.HEARTBEAT,
+                    type = TYPE_HEARTBEAT,
+                    payload = json.encodeToJsonElement(
+                        HeartbeatPayload(
+                            source = source,
+                            usageEventCount = engineOutput.screenEvents.size,
+                            sessionCount = engineOutput.appSessionEvents.size,
+                            usageAccessGranted = hasUsageAccess
+                        )
+                    ),
+                    source = source,
+                    schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+                    appVersion = BuildConfig.VERSION_NAME
+                )
+
+                val allEnvelopes = buildList {
+                    addAll(engineOutput.allEvents)
+                    if (batteryEvent != null) add(batteryEvent)
+                    add(heartbeatEvent)
+                }
+
+                val entities = allEnvelopes.map { it.toEntity(json) }
+                database.withTransaction {
+                    eventDao.insertAll(entities)
+                }
+
+                val newWatermark = if (hasUsageAccess) {
+                    maxOf(engineOutput.nextState.lastProcessedTs, runTs)
+                } else {
+                    previous.watermarkTsUtc
+                }
+
+                collectorStateStore.recordSuccess(
+                    watermarkTsUtc = newWatermark,
+                    openSessionState = engineOutput.nextState,
+                    heartbeatTs = runTs,
+                    runTs = runTs,
+                    source = source
+                )
+
+                val affectedDates = buildSet {
+                    addAll(engineOutput.affectedLocalDates)
+                    batteryEvent?.let { add(it.localDate) }
+                    add(heartbeatEvent.localDate)
+                }
+
+                for (date in affectedDates.sorted()) {
+                    dayMirrorRegenerator.regenerateDay(date)
+                }
+
+                UsageCollectionRunResult(
+                    succeeded = true,
+                    usageEventsStored = engineOutput.screenEvents.size,
+                    sessionsStored = engineOutput.appSessionEvents.size,
+                    affectedDates = affectedDates
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val safeError = e::class.java.simpleName.ifBlank { "CollectorException" }
+                collectorStateStore.recordError(
+                    runTs = runTs,
+                    source = source,
+                    error = safeError
+                )
+                UsageCollectionRunResult(
+                    succeeded = false,
+                    errorSummary = safeError
+                )
+            }
+        }
+    }
+
+    companion object {
+        const val TYPE_HEARTBEAT = "HEARTBEAT"
+        private const val WATERMARK_OVERLAP_MS = 60_000L
+        private const val INITIAL_LOOKBACK_MS = 24L * 60L * 60L * 1_000L
+    }
+}

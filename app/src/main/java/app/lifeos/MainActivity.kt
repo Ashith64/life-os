@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.core.prefs.ThemeMode
 import app.lifeos.security.BiometricAuthHelper
 import app.lifeos.ui.lock.LockScreen
@@ -19,9 +20,13 @@ import app.lifeos.ui.navigation.LifeOsAppShell
 import app.lifeos.ui.settings.MoreViewModel
 import app.lifeos.ui.theme.LifeOsTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
+
+    @Inject
+    lateinit var usageWorkScheduler: UsageWorkScheduler
 
     private val lockViewModel: LockViewModel by viewModels()
     private val moreViewModel: MoreViewModel by viewModels()
@@ -87,6 +92,7 @@ class MainActivity : FragmentActivity() {
         val capability = BiometricAuthHelper.checkCapability(applicationContext)
         lockViewModel.updateCapability(capability)
         lockViewModel.onForegrounded(nowMs = SystemClock.elapsedRealtime())
+        usageWorkScheduler.enqueueImmediateCatchUp()
     }
 
     override fun onStop() {
