@@ -34,20 +34,50 @@ enum class ThemeMode(val label: String) {
 data class UserPreferences(
     val dayCutoffHour: Int = DayCutoff.DEFAULT_CUTOFF_HOUR,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val amoledDark: Boolean = false
+    val amoledDark: Boolean = false,
+    val sleepMorningHour: Int = DEFAULT_SLEEP_MORNING_HOUR,
+    val sleepMorningMinute: Int = DEFAULT_SLEEP_MORNING_MINUTE,
+    val sleepMiddayHour: Int = DEFAULT_SLEEP_MIDDAY_HOUR,
+    val sleepMiddayMinute: Int = DEFAULT_SLEEP_MIDDAY_MINUTE,
+    val lastSleepNotifiedDate: String? = null,
+    val lastSleepMiddayRemindedDate: String? = null
 ) {
     val formattedCutoffHour: String
         get() = formatCutoffHour(dayCutoffHour)
+
+    val sleepMorningMinutesOfDay: Int
+        get() = clampHour(sleepMorningHour) * 60 + clampMinute(sleepMorningMinute)
+
+    val sleepMiddayMinutesOfDay: Int
+        get() = clampHour(sleepMiddayHour) * 60 + clampMinute(sleepMiddayMinute)
+
+    val formattedSleepMorningTime: String
+        get() = formatHourMinute(sleepMorningHour, sleepMorningMinute)
+
+    val formattedSleepMiddayTime: String
+        get() = formatHourMinute(sleepMiddayHour, sleepMiddayMinute)
 
     companion object {
         const val MIN_CUTOFF_HOUR = 0
         const val MAX_CUTOFF_HOUR = 23
 
+        const val DEFAULT_SLEEP_MORNING_HOUR = 8
+        const val DEFAULT_SLEEP_MORNING_MINUTE = 0
+        const val DEFAULT_SLEEP_MIDDAY_HOUR = 12
+        const val DEFAULT_SLEEP_MIDDAY_MINUTE = 30
+
         fun clampCutoffHour(hour: Int): Int =
             hour.coerceIn(MIN_CUTOFF_HOUR, MAX_CUTOFF_HOUR)
 
+        fun clampHour(hour: Int): Int = hour.coerceIn(0, 23)
+
+        fun clampMinute(minute: Int): Int = minute.coerceIn(0, 59)
+
         fun formatCutoffHour(hour: Int): String =
             String.format(Locale.US, "%02d:00", clampCutoffHour(hour))
+
+        fun formatHourMinute(hour: Int, minute: Int): String =
+            String.format(Locale.US, "%02d:%02d", clampHour(hour), clampMinute(minute))
     }
 }
 
@@ -58,10 +88,21 @@ class UserPreferencesRepository @Inject constructor(
 
     val preferences: Flow<UserPreferences> = context.lifeOsDataStore.data.map { prefs ->
         val storedCutoff = prefs[KEY_DAY_CUTOFF_HOUR] ?: DayCutoff.DEFAULT_CUTOFF_HOUR
+        val morningHour = prefs[KEY_SLEEP_MORNING_HOUR] ?: UserPreferences.DEFAULT_SLEEP_MORNING_HOUR
+        val morningMinute = prefs[KEY_SLEEP_MORNING_MINUTE] ?: UserPreferences.DEFAULT_SLEEP_MORNING_MINUTE
+        val middayHour = prefs[KEY_SLEEP_MIDDAY_HOUR] ?: UserPreferences.DEFAULT_SLEEP_MIDDAY_HOUR
+        val middayMinute = prefs[KEY_SLEEP_MIDDAY_MINUTE] ?: UserPreferences.DEFAULT_SLEEP_MIDDAY_MINUTE
+
         UserPreferences(
             dayCutoffHour = UserPreferences.clampCutoffHour(storedCutoff),
             themeMode = ThemeMode.fromStoredName(prefs[KEY_THEME_MODE]),
-            amoledDark = prefs[KEY_AMOLED_DARK] ?: false
+            amoledDark = prefs[KEY_AMOLED_DARK] ?: false,
+            sleepMorningHour = UserPreferences.clampHour(morningHour),
+            sleepMorningMinute = UserPreferences.clampMinute(morningMinute),
+            sleepMiddayHour = UserPreferences.clampHour(middayHour),
+            sleepMiddayMinute = UserPreferences.clampMinute(middayMinute),
+            lastSleepNotifiedDate = prefs[KEY_LAST_SLEEP_NOTIFIED_DATE],
+            lastSleepMiddayRemindedDate = prefs[KEY_LAST_SLEEP_MIDDAY_REMINDED_DATE]
         )
     }
 
@@ -84,9 +125,41 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun setSleepMorningTime(hour: Int, minute: Int) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_SLEEP_MORNING_HOUR] = UserPreferences.clampHour(hour)
+            prefs[KEY_SLEEP_MORNING_MINUTE] = UserPreferences.clampMinute(minute)
+        }
+    }
+
+    suspend fun setSleepMiddayTime(hour: Int, minute: Int) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_SLEEP_MIDDAY_HOUR] = UserPreferences.clampHour(hour)
+            prefs[KEY_SLEEP_MIDDAY_MINUTE] = UserPreferences.clampMinute(minute)
+        }
+    }
+
+    suspend fun setLastSleepNotifiedDate(date: String) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_LAST_SLEEP_NOTIFIED_DATE] = date
+        }
+    }
+
+    suspend fun setLastSleepMiddayRemindedDate(date: String) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_LAST_SLEEP_MIDDAY_REMINDED_DATE] = date
+        }
+    }
+
     private companion object {
         val KEY_DAY_CUTOFF_HOUR = intPreferencesKey("day_cutoff_hour")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_AMOLED_DARK = booleanPreferencesKey("amoled_dark")
+        val KEY_SLEEP_MORNING_HOUR = intPreferencesKey("sleep_morning_hour")
+        val KEY_SLEEP_MORNING_MINUTE = intPreferencesKey("sleep_morning_minute")
+        val KEY_SLEEP_MIDDAY_HOUR = intPreferencesKey("sleep_midday_hour")
+        val KEY_SLEEP_MIDDAY_MINUTE = intPreferencesKey("sleep_midday_minute")
+        val KEY_LAST_SLEEP_NOTIFIED_DATE = stringPreferencesKey("last_sleep_notified_date")
+        val KEY_LAST_SLEEP_MIDDAY_REMINDED_DATE = stringPreferencesKey("last_sleep_midday_reminded_date")
     }
 }

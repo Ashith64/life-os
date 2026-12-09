@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.lifeos.collectors.usage.UsageWorkScheduler
+import app.lifeos.features.sleep.SleepWorkScheduler
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -20,6 +21,9 @@ class SleepBootReceiver : BroadcastReceiver() {
     @Inject
     lateinit var usageWorkScheduler: UsageWorkScheduler
 
+    @Inject
+    lateinit var sleepWorkScheduler: SleepWorkScheduler
+
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (
@@ -32,5 +36,6 @@ class SleepBootReceiver : BroadcastReceiver() {
         sleepApiRegistrar.ensureRegistered()
         usageWorkScheduler.schedulePeriodicUsageCollector()
         usageWorkScheduler.scheduleNightlyRollupWorker()
+        sleepWorkScheduler.ensureScheduled()
     }
 }

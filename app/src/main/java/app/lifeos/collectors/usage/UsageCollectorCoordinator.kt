@@ -7,9 +7,13 @@ import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.model.EventStreams
+import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.rollups.DailyRollupRepository
+import app.lifeos.core.sleep.SleepRepository
 import app.lifeos.core.time.DayCutoff
+import app.lifeos.features.sleep.SleepNotificationHelper
+import app.lifeos.features.sleep.SleepPromptGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -22,6 +26,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -55,7 +61,9 @@ class UsageCollectorCoordinator @Inject constructor(
     private val collectorStateStore: CollectorStateStore,
     private val preferencesRepository: UserPreferencesRepository,
     private val dailyRollupRepository: DailyRollupRepository,
-    private val dayMirrorRegenerator: DayMirrorRegenerator
+    private val dayMirrorRegenerator: DayMirrorRegenerator,
+    private val sleepRepository: SleepRepository,
+    private val sleepNotificationHelper: SleepNotificationHelper
 ) {
     private val mutex = Mutex()
     private val json: Json = EventEnvelope.DefaultJson
@@ -159,6 +167,9 @@ class UsageCollectorCoordinator @Inject constructor(
                     dayMirrorRegenerator.regenerateDay(date)
                 }
 
+                // Doze-resilient idempotent fallback for the morning sleep prompt.
+                maybeRunMorningSleepFallback(prefs)
+
                 UsageCollectionRunResult(
                     succeeded = true,
                     usageEventsStored = engineOutput.screenEvents.size,
@@ -178,6 +189,43 @@ class UsageCollectorCoordinator @Inject constructor(
                     succeeded = false,
                     errorSummary = safeError
                 )
+            }
+        }
+    }
+
+    private suspend fun maybeRunMorningSleepFallback(prefs: UserPreferences) {
+        val now = ZonedDateTime.now()
+        val todayCalendarDate = now.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val nowMinutes = SleepPromptGate.minutesOfDay(now.hour, now.minute)
+
+        val eligibleByTime = SleepPromptGate.shouldSendMorningPrompt(
+            nowMinutesOfDay = nowMinutes,
+            targetMinutesOfDay = prefs.sleepMorningMinutesOfDay,
+            todayDate = todayCalendarDate,
+            lastNotifiedDate = prefs.lastSleepNotifiedDate,
+            primaryNightVerified = false
+        )
+        if (!eligibleByTime) return
+
+        val primaryNight = sleepRepository.computeAndSaveNight(
+            nightDate = todayCalendarDate,
+            onlyIfUnverifiedAuto = true
+        ) ?: return
+
+        val shouldPost = SleepPromptGate.shouldSendMorningPrompt(
+            nowMinutesOfDay = nowMinutes,
+            targetMinutesOfDay = prefs.sleepMorningMinutesOfDay,
+            todayDate = todayCalendarDate,
+            lastNotifiedDate = prefs.lastSleepNotifiedDate,
+            primaryNightVerified = primaryNight.verified
+        )
+        if (shouldPost) {
+            val posted = sleepNotificationHelper.showSleepPrompt(
+                night = primaryNight,
+                isReminder = false
+            )
+            if (posted) {
+                preferencesRepository.setLastSleepNotifiedDate(todayCalendarDate)
             }
         }
     }

@@ -41,6 +41,11 @@
             android:name=".collectors.sleep.SleepApiReceiver"
             android:exported="false" />
 
+        <!-- Morning / midday sleep notification Confirm action receiver -->
+        <receiver
+            android:name=".features.sleep.SleepNotificationActionReceiver"
+            android:exported="false" />
+
         <!-- Re-register Sleep API & WorkManager schedules after device reboot or app update -->
         <receiver
             android:name=".collectors.sleep.SleepBootReceiver"
