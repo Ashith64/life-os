@@ -3,12 +3,15 @@ package app.lifeos.core.journal
 import androidx.room.withTransaction
 import app.lifeos.core.db.LifeOsDatabase
 import app.lifeos.core.db.dao.JournalDao
+import app.lifeos.core.db.dao.SyncDao
 import app.lifeos.core.db.entity.AttachmentEntity
 import app.lifeos.core.db.entity.JournalEntryEntity
 import app.lifeos.core.db.entity.JournalQuestionEntity
+import app.lifeos.core.db.entity.PendingDriveDeleteEntity
 import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.media.AttachmentPreviewManager
 import app.lifeos.core.model.EventEnvelope
+import app.lifeos.sync.SyncPlanner
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -18,6 +21,7 @@ import javax.inject.Singleton
 class JournalRepository @Inject constructor(
     private val database: LifeOsDatabase,
     private val journalDao: JournalDao,
+    private val syncDao: SyncDao,
     private val attachmentPreviewManager: AttachmentPreviewManager,
     private val dayMirrorRegenerator: DayMirrorRegenerator
 ) {
@@ -104,11 +108,28 @@ class JournalRepository @Inject constructor(
     }
 
     /**
-     * Deletes the attachment record from Room, removes its encrypted file in `filesDir/LifeLog/`
-     * and any decrypted preview cache file, and regenerates the day mirror if [localDate] is given.
+     * Deletes the attachment record from Room, queues any backed-up remote file in
+     * `pending_drive_deletes`, removes its file in `filesDir/LifeLog/` and any decrypted
+     * preview cache file, and regenerates the day mirror if [localDate] is given.
      */
     suspend fun deleteAttachment(attachment: AttachmentEntity, localDate: String? = null) {
-        journalDao.deleteAttachmentById(attachment.id)
+        val normalizedPath = SyncPlanner.normalizePath(attachment.relativePath)
+        database.withTransaction {
+            journalDao.deleteAttachmentById(attachment.id)
+            val syncState = syncDao.getSyncStateByPath(normalizedPath)
+            val driveFileId = syncState?.driveFileId?.takeIf { it.isNotBlank() }
+            if (driveFileId != null) {
+                syncDao.enqueueDelete(
+                    PendingDriveDeleteEntity(
+                        driveFileId = driveFileId,
+                        queuedTs = System.currentTimeMillis()
+                    )
+                )
+            }
+            if (syncState != null) {
+                syncDao.deleteSyncStateByPath(normalizedPath)
+            }
+        }
         attachmentPreviewManager.deleteAttachmentFiles(attachment)
         if (!localDate.isNullOrBlank()) {
             dayMirrorRegenerator.regenerateDay(localDate)

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.features.sleep.SleepWorkScheduler
+import app.lifeos.sync.DriveSyncScheduler
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -24,6 +25,9 @@ class SleepBootReceiver : BroadcastReceiver() {
     @Inject
     lateinit var sleepWorkScheduler: SleepWorkScheduler
 
+    @Inject
+    lateinit var driveSyncScheduler: DriveSyncScheduler
+
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (
@@ -37,5 +41,10 @@ class SleepBootReceiver : BroadcastReceiver() {
         usageWorkScheduler.schedulePeriodicUsageCollector()
         usageWorkScheduler.scheduleNightlyRollupWorker()
         sleepWorkScheduler.ensureScheduled()
+
+        val pendingResult = goAsync()
+        driveSyncScheduler.ensureScheduledIfConnected(
+            onComplete = { pendingResult.finish() }
+        )
     }
 }
