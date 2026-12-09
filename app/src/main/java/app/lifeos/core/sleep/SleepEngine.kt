@@ -17,9 +17,10 @@ import java.time.ZoneOffset
  * 2. Vetoes the night (returns no primary night) if DEVICE_SHUTDOWN -> DEVICE_STARTUP shows the
  *    phone was powered off for the window. Missing WorkManager heartbeats never veto a night.
  * 3. Builds active intervals from screen and app-session events, inverts to inactivity gaps, and
- *    merges gaps separated by < 20 minutes of activity (counting each interruption as an awakening).
+ *    merges gaps separated by < 20 minutes of activity when followed by sustained sleep
+ *    (counting each merged interruption as an awakening).
  * 4. Selects the longest merged gap >= 3 hours as the primary night; detects 30..180 minute gaps
- *    between 11:00 and 19:00 local on night_date as nap candidates.
+ *    between 11:00 and 19:00 local on night_date (bounded by observed activity) as nap candidates.
  * 5. Applies learned calibration offsets (`bedTs = gapStart + bedOffsetMs`,
  *    `wakeTs = gapEnd - wakeOffsetMs`).
  * 6. Fuses with Google Sleep API segments when overlap >= 70%, raising confidence; lowers
@@ -35,11 +36,15 @@ object SleepEngine {
     const val NAP_WINDOW_END_HOUR = 19
 
     const val MERGE_GAP_MAX_INTERRUPTION_MS = 20 * 60_000L
+    const val MIN_RETURN_TO_SLEEP_MS = 30 * 60_000L
+    const val MAX_TOTAL_INTERRUPTION_MS = 30 * 60_000L
+    const val MAX_MERGED_AWAKENINGS = 4
     const val MIN_PRIMARY_NIGHT_MS = 3 * 3_600_000L
     const val MIN_NAP_MS = 30 * 60_000L
     const val MAX_NAP_MS = 180 * 60_000L
     const val SLEEP_API_MIN_OVERLAP_RATIO = 0.70
 
+    private const val RETURN_TO_SLEEP_MULTIPLIER = 4L
     private const val BRIEF_UNLOCK_PULSE_MS = 60_000L
     private const val POWER_OFF_VETO_RATIO = 0.50
     private const val BLEND_GAP_WEIGHT = 0.60
@@ -433,8 +438,10 @@ object SleepEngine {
                     }
                 }
 
-                UsageEventType.KEYGUARD_HIDDEN.name,
-                UsageEventType.KEYGUARD_SHOWN.name -> {
+                // KEYGUARD_HIDDEN indicates an actual device unlock even if SCREEN_INTERACTIVE
+                // preceded the window boundary. Passive KEYGUARD_SHOWN events (lockscreen/AOD)
+                // without screen interaction are intentionally ignored so they do not fragment sleep.
+                UsageEventType.KEYGUARD_HIDDEN.name -> {
                     if (!isDuringPowerOff(event.tsUtc) && screenOnStart == null) {
                         val pulseEnd = minOf(event.tsUtc + BRIEF_UNLOCK_PULSE_MS, rangeEnd)
                         if (pulseEnd > event.tsUtc) {
@@ -533,6 +540,7 @@ object SleepEngine {
         var curStart = rawGaps[0].startTs
         var curEnd = rawGaps[0].endTs
         var awakenings = 0
+        var cumulativeInterruptionMs = 0L
 
         for (i in 1 until rawGaps.size) {
             val next = rawGaps[i]
@@ -541,14 +549,26 @@ object SleepEngine {
                 val pEnd = power.startupTs ?: evaluationEnd
                 power.shutdownTs < next.startTs && pEnd > curEnd
             }
-            if (interruptionMs in 1 until MERGE_GAP_MAX_INTERRUPTION_MS && !crossesPowerOff) {
+            val minSubsequentSleepMs = maxOf(
+                MIN_RETURN_TO_SLEEP_MS,
+                interruptionMs * RETURN_TO_SLEEP_MULTIPLIER
+            )
+            val canMerge = !crossesPowerOff &&
+                interruptionMs in 1 until MERGE_GAP_MAX_INTERRUPTION_MS &&
+                next.durationMs >= minSubsequentSleepMs &&
+                awakenings < MAX_MERGED_AWAKENINGS &&
+                (cumulativeInterruptionMs + interruptionMs) <= MAX_TOTAL_INTERRUPTION_MS
+
+            if (canMerge) {
                 curEnd = next.endTs
                 awakenings += 1
+                cumulativeInterruptionMs += interruptionMs
             } else {
                 result.add(MergedGap(curStart, curEnd, awakenings))
                 curStart = next.startTs
                 curEnd = next.endTs
                 awakenings = 0
+                cumulativeInterruptionMs = 0L
             }
         }
         result.add(MergedGap(curStart, curEnd, awakenings))

@@ -3,6 +3,7 @@ package app.lifeos.collectors.sleep
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -13,6 +14,7 @@ import kotlinx.serialization.encodeToString
 
 /**
  * Receives Google Sleep API broadcasts and hands off immediately to [SleepIngestionWorker].
+ * Serializes incoming batches via unique work so concurrent broadcasts never race.
  * Performs zero Room database work inside [onReceive].
  */
 class SleepApiReceiver : BroadcastReceiver() {
@@ -65,9 +67,17 @@ class SleepApiReceiver : BroadcastReceiver() {
                 )
                 .build()
 
-            WorkManager.getInstance(context.applicationContext).enqueue(request)
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                UNIQUE_WORK_NAME,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                request
+            )
         } finally {
             pendingResult.finish()
         }
+    }
+
+    companion object {
+        const val UNIQUE_WORK_NAME = "sleep_api_ingestion"
     }
 }

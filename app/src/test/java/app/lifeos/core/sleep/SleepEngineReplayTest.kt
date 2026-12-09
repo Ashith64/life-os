@@ -9,6 +9,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -211,6 +214,161 @@ class SleepEngineReplayTest {
             "One or more sleep replay fixtures failed:\n${failures.joinToString("\n")}",
             failures.isEmpty()
         )
+    }
+
+    @Test
+    fun morningWakefulnessBurstsDoNotExtendWakeTimeOrInflateAwakenings() {
+        val nightDate = "2026-12-09"
+        val zoneId = "Asia/Kolkata"
+        val tzOffsetMin = 330
+        val (windowStartTs, windowEndTs) = SleepEngine.deriveNightWindow(nightDate, zoneId)
+
+        val screenEvents = mutableListOf<EventEnvelope>()
+        fun addScreen(iso: String, type: String) {
+            screenEvents.add(
+                EventEnvelope(
+                    id = UUID.randomUUID().toString(),
+                    tsUtc = parseEpoch(iso),
+                    tzOffsetMin = tzOffsetMin,
+                    localDate = nightDate,
+                    stream = EventStreams.SCREEN,
+                    type = type,
+                    payload = envelopeJson.encodeToJsonElement(ScreenEventPayload("android")),
+                    source = UsageCollectorEngine.SOURCE_USAGE_STATS,
+                    schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+                    appVersion = "test"
+                )
+            )
+        }
+
+        // Evening screen activity before sleep at 02:48:51 IST
+        addScreen("2026-12-08T22:10:00+05:30", "SCREEN_INTERACTIVE")
+        addScreen("2026-12-09T00:05:00+05:30", "SCREEN_NON_INTERACTIVE")
+        addScreen("2026-12-09T02:15:00+05:30", "SCREEN_INTERACTIVE")
+        addScreen("2026-12-09T02:48:51+05:30", "SCREEN_NON_INTERACTIVE")
+
+        // Uninterrupted sleep from 02:48:51 to 07:38:10 (4h 49m 19s),
+        // followed by 18 morning awake bursts between 07:38:10 and 09:26:55 separated by 1-15m pauses.
+        val burstDurationsMs = listOf(
+            170_700L, 314_500L, 703_600L, 90_600L, 5_400L, 114_400L,
+            52_200L, 429_400L, 289_100L, 33_300L, 2_400L, 8_000L,
+            14_200L, 276_400L, 5_000L, 62_700L, 318_300L, 5_700L
+        )
+        val pauseDurationsMs = listOf(
+            180_000L, 240_000L, 420_000L, 120_000L, 300_000L,
+            180_000L, 600_000L, 240_000L, 90_000L, 60_000L,
+            120_000L, 180_000L, 480_000L, 90_000L, 240_000L,
+            300_000L, 90_000L
+        )
+
+        val expectedBedTs = parseEpoch("2026-12-09T02:48:51+05:30")
+        val expectedWakeTs = parseEpoch("2026-12-09T07:38:10+05:30")
+
+        var cursor = expectedWakeTs
+        for (i in burstDurationsMs.indices) {
+            val burstStart = cursor
+            val burstEnd = burstStart + burstDurationsMs[i]
+            screenEvents.add(
+                EventEnvelope(
+                    id = UUID.randomUUID().toString(),
+                    tsUtc = burstStart,
+                    tzOffsetMin = tzOffsetMin,
+                    localDate = nightDate,
+                    stream = EventStreams.SCREEN,
+                    type = "SCREEN_INTERACTIVE",
+                    payload = envelopeJson.encodeToJsonElement(ScreenEventPayload("android")),
+                    source = UsageCollectorEngine.SOURCE_USAGE_STATS,
+                    schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+                    appVersion = "test"
+                )
+            )
+            screenEvents.add(
+                EventEnvelope(
+                    id = UUID.randomUUID().toString(),
+                    tsUtc = burstEnd,
+                    tzOffsetMin = tzOffsetMin,
+                    localDate = nightDate,
+                    stream = EventStreams.SCREEN,
+                    type = "SCREEN_NON_INTERACTIVE",
+                    payload = envelopeJson.encodeToJsonElement(ScreenEventPayload("android")),
+                    source = UsageCollectorEngine.SOURCE_USAGE_STATS,
+                    schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+                    appVersion = "test"
+                )
+            )
+            cursor = if (i < pauseDurationsMs.size) burstEnd + pauseDurationsMs[i] else burstEnd
+        }
+
+        val output = SleepEngine.estimate(
+            SleepEngineInput(
+                nightDate = nightDate,
+                windowStartTs = windowStartTs,
+                windowEndTs = windowEndTs,
+                tzOffsetMinAtWindowStart = tzOffsetMin,
+                screenEvents = screenEvents,
+                appSessions = emptyList(),
+                zoneId = zoneId
+            )
+        )
+
+        assertFalse(output.vetoedByPowerOff)
+        val primary = output.primaryNight
+        assertNotNull(primary)
+        assertEquals(expectedBedTs, primary!!.bedTs)
+        assertEquals(expectedWakeTs, primary.wakeTs)
+        assertEquals(0, primary.awakenings)
+        assertTrue(
+            "Expected confidence >= 0.70f for uninterrupted sleep, got ${primary.confidence}",
+            primary.confidence >= 0.70f
+        )
+        assertTrue(output.naps.isEmpty())
+    }
+
+    @Test
+    fun passiveKeyguardShownWithoutScreenInteractiveDoesNotSplitSleep() {
+        val nightDate = "2026-12-09"
+        val zoneId = "Asia/Kolkata"
+        val tzOffsetMin = 330
+        val (windowStartTs, windowEndTs) = SleepEngine.deriveNightWindow(nightDate, zoneId)
+
+        fun screenEv(iso: String, type: String) = EventEnvelope(
+            id = UUID.randomUUID().toString(),
+            tsUtc = parseEpoch(iso),
+            tzOffsetMin = tzOffsetMin,
+            localDate = nightDate,
+            stream = EventStreams.SCREEN,
+            type = type,
+            payload = envelopeJson.encodeToJsonElement(ScreenEventPayload("android")),
+            source = UsageCollectorEngine.SOURCE_USAGE_STATS,
+            schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+            appVersion = "test"
+        )
+
+        val output = SleepEngine.estimate(
+            SleepEngineInput(
+                nightDate = nightDate,
+                windowStartTs = windowStartTs,
+                windowEndTs = windowEndTs,
+                tzOffsetMinAtWindowStart = tzOffsetMin,
+                screenEvents = listOf(
+                    screenEv("2026-12-08T21:00:00+05:30", "SCREEN_INTERACTIVE"),
+                    screenEv("2026-12-08T23:30:00+05:30", "SCREEN_NON_INTERACTIVE"),
+                    // Samsung One UI AOD / lockscreen keyguard pulses while screen stays off
+                    screenEv("2026-12-09T02:15:00+05:30", "KEYGUARD_SHOWN"),
+                    screenEv("2026-12-09T04:40:00+05:30", "KEYGUARD_SHOWN"),
+                    screenEv("2026-12-09T07:00:00+05:30", "SCREEN_INTERACTIVE"),
+                    screenEv("2026-12-09T07:30:00+05:30", "SCREEN_NON_INTERACTIVE")
+                ),
+                appSessions = emptyList(),
+                zoneId = zoneId
+            )
+        )
+
+        val primary = output.primaryNight
+        assertNotNull(primary)
+        assertEquals(parseEpoch("2026-12-08T23:30:00+05:30"), primary!!.bedTs)
+        assertEquals(parseEpoch("2026-12-09T07:00:00+05:30"), primary.wakeTs)
+        assertEquals(0, primary.awakenings)
     }
 
     private fun validateFixture(
