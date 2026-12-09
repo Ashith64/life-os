@@ -7,6 +7,7 @@ import app.lifeos.core.db.dao.DiagnosticsDao
 import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.db.dao.JournalDao
 import app.lifeos.core.db.dao.SleepNightDao
+import app.lifeos.core.db.dao.SyncDao
 import app.lifeos.core.db.dao.TaskDao
 import app.lifeos.core.db.entity.AttachmentEntity
 import app.lifeos.core.db.entity.DailyRollupEntity
@@ -48,6 +49,8 @@ abstract class LifeOsDatabase : RoomDatabase() {
     abstract fun dailyRollupDao(): DailyRollupDao
 
     abstract fun sleepNightDao(): SleepNightDao
+
+    abstract fun syncDao(): SyncDao
 
     companion object {
         const val DATABASE_NAME = "life_os.db"

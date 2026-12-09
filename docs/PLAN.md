@@ -1,6 +1,6 @@
 # Life OS — Plan & Phase Status
 
-**Current phase:** Phase 4 (Sleep) — Done; Next up: Phase 5 (Drive backup)
+**Current phase:** Phase 5 (Drive backup) — In progress
 **Target device:** Samsung Galaxy M35 5G (`minSdk 33`)
 **Stack:** Kotlin, Jetpack Compose (Material 3), Hilt, Room, WorkManager, CameraX, Media3 Transformer, Coil, `kotlinx.serialization`, Drive REST API, Google Identity Services authorization, `androidx.biometric`. Single Gradle module, package `app.lifeos`.
 
@@ -50,7 +50,7 @@ Done when: each spike has a written result (`works`, `partly works`, `fails`) in
 ### Phase 4: Sleep (Status: Done)
 - Pure Kotlin sleep engine (`engine_version`), Sleep API registration & `sleep_api` stream, late segment refinement for unverified nights, replay fixtures & unit tests (`sleep-replay` skill), morning Confirm/Edit notification + midday reminder, Edit screen, calibration from >=5 verified nights, Sleep screen + weekly chart + confidence badges, rollup rebuild.
 
-### Phase 5: Drive backup (Status: Not started)
+### Phase 5: Drive backup (Status: In progress)
 - GIS `AuthorizationClient.authorize` (`drive.file`), Drive REST API (multipart + resumable), per-file content hash tracking, `pending_drive_deletes`, exponential backoff WorkManager sync (unmetered + charging + Sync now), storage meter (15 GB), restore from Drive, sync planner unit tests.
 
 ### Phase 6: Dashboard, export and import (Status: Not started)
