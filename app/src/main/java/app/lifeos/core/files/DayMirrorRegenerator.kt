@@ -2,8 +2,10 @@ package app.lifeos.core.files
 
 import android.content.Context
 import app.lifeos.core.db.dao.EventDao
+import app.lifeos.core.db.dao.JournalDao
 import app.lifeos.core.db.dao.TaskDao
 import app.lifeos.core.db.entity.TaskInstanceEntity
+import app.lifeos.core.journal.DayJournalDocument
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.model.toEnvelope
 import app.lifeos.security.StorageCipher
@@ -71,6 +73,7 @@ class DayMirrorRegenerator @Inject constructor(
     @ApplicationContext private val context: Context,
     private val eventDao: EventDao,
     private val taskDao: TaskDao,
+    private val journalDao: JournalDao,
     private val cipher: StorageCipher
 ) {
     private val json: Json = EventEnvelope.DefaultJson
@@ -79,11 +82,20 @@ class DayMirrorRegenerator @Inject constructor(
     suspend fun regenerateDay(localDate: String): List<WrittenDayFile> = withContext(ioDispatcher) {
         val events = eventDao.getByDate(localDate).map { it.toEnvelope(json) }
         val tasks = taskDao.getInstancesForDate(localDate)
+        val journalEntry = journalDao.getEntryForDate(localDate)
 
         val tasksJson = if (tasks.isEmpty()) {
             null
         } else {
             json.encodeToString(DayTasksDocument.fromEntities(localDate, tasks))
+        }
+
+        val journalJson = if (journalEntry == null) {
+            null
+        } else {
+            val attachments = journalDao.getAttachmentsForEntry(journalEntry.id)
+            val doc = DayJournalDocument.fromEntity(journalEntry, attachments, json)
+            json.encodeToString(doc)
         }
 
         val rootDir = File(context.filesDir, ROOT_DIR_NAME)
@@ -93,7 +105,8 @@ class DayMirrorRegenerator @Inject constructor(
             DaySnapshot(
                 localDate = localDate,
                 events = events,
-                tasksJson = tasksJson
+                tasksJson = tasksJson,
+                journalJson = journalJson
             )
         )
     }

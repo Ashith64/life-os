@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QueryStats
@@ -48,6 +49,10 @@ import androidx.navigation.compose.rememberNavController
 import app.lifeos.core.prefs.ThemeMode
 import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.security.BiometricCapability
+import app.lifeos.ui.journal.JournalQuestionsScreen
+import app.lifeos.ui.journal.JournalQuestionsViewModel
+import app.lifeos.ui.journal.JournalScreen
+import app.lifeos.ui.journal.JournalViewModel
 import app.lifeos.ui.settings.DiagnosticsScreen
 import app.lifeos.ui.settings.DiagnosticsViewModel
 import app.lifeos.ui.settings.SetupHealthScreen
@@ -147,9 +152,17 @@ fun LifeOsAppShell(
                 )
             }
             composable(TopLevelTab.JOURNAL.route) {
-                TabPlaceholderScreen(
-                    title = "Journal",
-                    subtitle = "Daily prompts, free text, and private media attachments will live here."
+                val journalViewModel: JournalViewModel = hiltViewModel()
+                val journalState by journalViewModel.uiState.collectAsStateWithLifecycle()
+                JournalScreen(
+                    uiState = journalState,
+                    onPreviousDay = journalViewModel::selectPreviousDay,
+                    onNextDay = journalViewModel::selectNextDay,
+                    onSelectToday = journalViewModel::selectToday,
+                    onAnswerChanged = journalViewModel::onAnswerChanged,
+                    onFreeTextChanged = journalViewModel::onFreeTextChanged,
+                    onSelectMood = journalViewModel::onSelectMood,
+                    onSave = journalViewModel::saveEntry
                 )
             }
             composable(TopLevelTab.MORE.route) {
@@ -159,6 +172,7 @@ fun LifeOsAppShell(
                     onSelectThemeMode = onSelectThemeMode,
                     onToggleAmoledDark = onToggleAmoledDark,
                     onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
+                    onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
                     onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) },
                     onLockNow = onLockNow
@@ -174,6 +188,19 @@ fun LifeOsAppShell(
                     onSetArchived = templatesViewModel::setArchived,
                     onMoveTemplate = templatesViewModel::moveTemplate,
                     onToggleShowArchived = templatesViewModel::setShowArchived,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable(NestedRoutes.JOURNAL_QUESTIONS) {
+                val questionsViewModel: JournalQuestionsViewModel = hiltViewModel()
+                val questionsState by questionsViewModel.uiState.collectAsStateWithLifecycle()
+                JournalQuestionsScreen(
+                    uiState = questionsState,
+                    onCreateQuestion = questionsViewModel::createQuestion,
+                    onUpdateQuestion = questionsViewModel::updateQuestion,
+                    onSetActive = questionsViewModel::setActive,
+                    onMoveQuestion = questionsViewModel::moveQuestion,
+                    onToggleShowInactive = questionsViewModel::setShowInactive,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -256,6 +283,7 @@ private fun MoreTabScreen(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleAmoledDark: (Boolean) -> Unit,
     onOpenTaskTemplates: () -> Unit,
+    onOpenJournalQuestions: () -> Unit,
     onOpenSetupHealth: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onLockNow: () -> Unit
@@ -295,8 +323,17 @@ private fun MoreTabScreen(
                     icon = Icons.Rounded.Checklist,
                     title = "Task Templates",
                     subtitle = "Manage recurring daily and weekday default tasks",
-                    shape = LifeOsGroupedShapes.SingleItem,
+                    shape = LifeOsGroupedShapes.VerticalTop,
                     onClick = onOpenTaskTemplates
+                )
+            }
+            item(key = "tile_journal_questions") {
+                GroupedActionTile(
+                    icon = Icons.Rounded.EditNote,
+                    title = "Journal Questions",
+                    subtitle = "Customize your daily reflection prompts",
+                    shape = LifeOsGroupedShapes.VerticalBottom,
+                    onClick = onOpenJournalQuestions
                 )
             }
 
