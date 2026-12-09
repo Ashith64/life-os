@@ -15,6 +15,14 @@ data class AppUsageSummary(
 )
 
 @Serializable
+data class DomainVisitSummary(
+    @SerialName("domain")
+    val domain: String,
+    @SerialName("visit_count")
+    val visitCount: Int
+)
+
+@Serializable
 data class DailyRollupMetrics(
     @SerialName("schema_version")
     val schemaVersion: Int = EventEnvelope.CURRENT_SCHEMA_VERSION,
@@ -59,9 +67,19 @@ data class DailyRollupMetrics(
     @SerialName("sleep_confidence")
     val sleepConfidence: Float? = null,
     @SerialName("sleep_verified")
-    val sleepVerified: Boolean? = null
+    val sleepVerified: Boolean? = null,
+    @SerialName("web_visit_count")
+    val webVisitCount: Int = 0,
+    @SerialName("web_unavailable_count")
+    val webUnavailableCount: Int = 0,
+    @SerialName("top_domains")
+    val topDomains: List<DomainVisitSummary> = emptyList(),
+    @SerialName("notification_count")
+    val notificationCount: Int = 0,
+    @SerialName("step_count")
+    val stepCount: Int = 0
 ) {
     companion object {
-        const val CURRENT_ROLLUP_VERSION = 2
+        const val CURRENT_ROLLUP_VERSION = 3
     }
 }

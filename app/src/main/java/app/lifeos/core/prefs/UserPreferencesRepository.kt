@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.lifeos.core.model.EventStreams
 import app.lifeos.core.time.DayCutoff
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +48,13 @@ data class UserPreferences(
     val lastDriveSyncTs: Long? = null,
     val lastDriveSyncError: String? = null,
     val driveUsedBytes: Long? = null,
-    val driveLimitBytes: Long? = null
+    val driveLimitBytes: Long? = null,
+    val screenEnabled: Boolean = true,
+    val appSessionEnabled: Boolean = true,
+    val webEnabled: Boolean = true,
+    val sleepEnabled: Boolean = true,
+    val notifCountEnabled: Boolean = true,
+    val stepsEnabled: Boolean = true
 ) {
     val formattedCutoffHour: String
         get() = formatCutoffHour(dayCutoffHour)
@@ -63,6 +70,16 @@ data class UserPreferences(
 
     val formattedSleepMiddayTime: String
         get() = formatHourMinute(sleepMiddayHour, sleepMiddayMinute)
+
+    fun isStreamEnabled(stream: String): Boolean = when (stream) {
+        EventStreams.SCREEN -> screenEnabled
+        EventStreams.APP_SESSION -> appSessionEnabled
+        EventStreams.WEB -> webEnabled
+        EventStreams.SLEEP_API -> sleepEnabled
+        EventStreams.NOTIF_COUNT -> notifCountEnabled
+        EventStreams.STEPS -> stepsEnabled
+        else -> true
+    }
 
     companion object {
         const val MIN_CUTOFF_HOUR = 0
@@ -115,7 +132,13 @@ class UserPreferencesRepository @Inject constructor(
             lastDriveSyncTs = prefs[KEY_LAST_DRIVE_SYNC_TS],
             lastDriveSyncError = prefs[KEY_LAST_DRIVE_SYNC_ERROR],
             driveUsedBytes = prefs[KEY_DRIVE_USED_BYTES],
-            driveLimitBytes = prefs[KEY_DRIVE_LIMIT_BYTES]
+            driveLimitBytes = prefs[KEY_DRIVE_LIMIT_BYTES],
+            screenEnabled = prefs[KEY_STREAM_SCREEN_ENABLED] ?: true,
+            appSessionEnabled = prefs[KEY_STREAM_APP_SESSION_ENABLED] ?: true,
+            webEnabled = prefs[KEY_STREAM_WEB_ENABLED] ?: true,
+            sleepEnabled = prefs[KEY_STREAM_SLEEP_ENABLED] ?: true,
+            notifCountEnabled = prefs[KEY_STREAM_NOTIF_COUNT_ENABLED] ?: true,
+            stepsEnabled = prefs[KEY_STREAM_STEPS_ENABLED] ?: true
         )
     }
 
@@ -215,6 +238,39 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun setStreamEnabled(stream: String, enabled: Boolean) {
+        val key = when (stream) {
+            EventStreams.SCREEN -> KEY_STREAM_SCREEN_ENABLED
+            EventStreams.APP_SESSION -> KEY_STREAM_APP_SESSION_ENABLED
+            EventStreams.WEB -> KEY_STREAM_WEB_ENABLED
+            EventStreams.SLEEP_API -> KEY_STREAM_SLEEP_ENABLED
+            EventStreams.NOTIF_COUNT -> KEY_STREAM_NOTIF_COUNT_ENABLED
+            EventStreams.STEPS -> KEY_STREAM_STEPS_ENABLED
+            else -> return
+        }
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[key] = enabled
+        }
+    }
+
+    suspend fun setScreenEnabled(enabled: Boolean) =
+        setStreamEnabled(EventStreams.SCREEN, enabled)
+
+    suspend fun setAppSessionEnabled(enabled: Boolean) =
+        setStreamEnabled(EventStreams.APP_SESSION, enabled)
+
+    suspend fun setWebEnabled(enabled: Boolean) =
+        setStreamEnabled(EventStreams.WEB, enabled)
+
+    suspend fun setSleepEnabled(enabled: Boolean) =
+        setStreamEnabled(EventStreams.SLEEP_API, enabled)
+
+    suspend fun setNotifCountEnabled(enabled: Boolean) =
+        setStreamEnabled(EventStreams.NOTIF_COUNT, enabled)
+
+    suspend fun setStepsEnabled(enabled: Boolean) =
+        setStreamEnabled(EventStreams.STEPS, enabled)
+
     private companion object {
         val KEY_DAY_CUTOFF_HOUR = intPreferencesKey("day_cutoff_hour")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
@@ -231,5 +287,11 @@ class UserPreferencesRepository @Inject constructor(
         val KEY_LAST_DRIVE_SYNC_ERROR = stringPreferencesKey("last_drive_sync_error")
         val KEY_DRIVE_USED_BYTES = longPreferencesKey("drive_used_bytes")
         val KEY_DRIVE_LIMIT_BYTES = longPreferencesKey("drive_limit_bytes")
+        val KEY_STREAM_SCREEN_ENABLED = booleanPreferencesKey("stream_screen_enabled")
+        val KEY_STREAM_APP_SESSION_ENABLED = booleanPreferencesKey("stream_app_session_enabled")
+        val KEY_STREAM_WEB_ENABLED = booleanPreferencesKey("stream_web_enabled")
+        val KEY_STREAM_SLEEP_ENABLED = booleanPreferencesKey("stream_sleep_enabled")
+        val KEY_STREAM_NOTIF_COUNT_ENABLED = booleanPreferencesKey("stream_notif_count_enabled")
+        val KEY_STREAM_STEPS_ENABLED = booleanPreferencesKey("stream_steps_enabled")
     }
 }

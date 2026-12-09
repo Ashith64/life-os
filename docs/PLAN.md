@@ -1,6 +1,6 @@
 # Life OS — Plan & Phase Status
 
-**Current phase:** Phase 6 (Dashboard, export and import) — Done (next: Phase 7)
+**Current phase:** Phase 7 (Websites and extras) — In progress
 **Target device:** Samsung Galaxy M35 5G (`minSdk 33`)
 **Stack:** Kotlin, Jetpack Compose (Material 3), Hilt, Room, WorkManager, CameraX, Media3 Transformer, Coil, `kotlinx.serialization`, Drive REST API, Google Identity Services authorization, `androidx.biometric`. Single Gradle module, package `app.lifeos`.
 
@@ -56,7 +56,7 @@ Done when: each spike has a written result (`works`, `partly works`, `fails`) in
 ### Phase 6: Dashboard, export and import (Status: Done)
 - Mindful-style Today dashboard (`daily_rollups` only, ~1s cold start), weekly view & trends, Data & Export screen (SAF streaming CSV/JSON/ZIP with optional media, `data_dictionary.md`, checksum manifest), Import/restore + round-trip test, baseline profile & macrobenchmark.
 
-### Phase 7: Websites and extras (Status: Not started)
+### Phase 7: Websites and extras (Status: Done)
 - Browser `AccessibilityService` (`findAccessibilityNodeInfosByViewId` with per-browser config map, debounce/throttle, skip password nodes, `url_unavailable`, best-effort incognito), Websites tab, `NotificationListener` (counts only), daily steps, per-stream on/off switches, rollups & export updates.
 
 ### Phase 8: Encryption, recovery and release hardening (Status: Not started)

@@ -1,7 +1,10 @@
 package app.lifeos.core.rollups
 
+import app.lifeos.collectors.notifications.NotifCountPayload
+import app.lifeos.collectors.steps.StepsPayload
 import app.lifeos.collectors.usage.AppSessionPayload
 import app.lifeos.collectors.usage.UsageEventType
+import app.lifeos.collectors.web.WebVisitPayload
 import app.lifeos.core.checkins.CheckInPayload
 import app.lifeos.core.db.entity.SleepNightEntity
 import app.lifeos.core.db.entity.TaskInstanceEntity
@@ -31,7 +34,7 @@ object DailyRollupEngine {
         computedAtUtc: Long,
         sleepNights: List<SleepNightEntity> = emptyList()
     ): DailyRollupMetrics {
-        // 1. Screen events: screen-on duration, screen-on count, and unlock count.
+        // 1. Screen events
         val screenEvents = events
             .filter { it.stream == EventStreams.SCREEN }
             .sortedWith(compareBy<EventEnvelope>({ it.tsUtc }, { it.id }))
@@ -45,9 +48,7 @@ object DailyRollupEngine {
             when (event.type) {
                 UsageEventType.SCREEN_INTERACTIVE.name -> {
                     screenOnCount++
-                    if (screenOnStartTs == null) {
-                        screenOnStartTs = event.tsUtc
-                    }
+                    if (screenOnStartTs == null) screenOnStartTs = event.tsUtc
                 }
 
                 UsageEventType.SCREEN_NON_INTERACTIVE.name,
@@ -59,18 +60,16 @@ object DailyRollupEngine {
                     }
                 }
 
-                UsageEventType.KEYGUARD_HIDDEN.name -> {
-                    unlockCount++
-                }
+                UsageEventType.KEYGUARD_HIDDEN.name -> unlockCount++
             }
         }
 
-        // 2. App sessions: total foreground duration and per-app breakdown.
-        val appSessions = events.filter { it.stream == EventStreams.APP_SESSION }
+        // 2. App sessions
         val appTotals = mutableMapOf<String, AppAccumulator>()
         var totalAppForegroundMs = 0L
 
-        for (event in appSessions) {
+        for (event in events) {
+            if (event.stream != EventStreams.APP_SESSION) continue
             val payload = runCatching {
                 json.decodeFromJsonElement<AppSessionPayload>(event.payload)
             }.getOrNull() ?: continue
@@ -86,11 +85,7 @@ object DailyRollupEngine {
 
         val topApps = appTotals.entries
             .map { (pkg, acc) ->
-                AppUsageSummary(
-                    packageName = pkg,
-                    durationMs = acc.durationMs,
-                    sessionCount = acc.sessionCount
-                )
+                AppUsageSummary(pkg, acc.durationMs, acc.sessionCount)
             }
             .sortedWith(
                 compareByDescending<AppUsageSummary> { it.durationMs }
@@ -98,7 +93,7 @@ object DailyRollupEngine {
                     .thenBy { it.packageName }
             )
 
-        // 3. Tasks breakdown.
+        // 3. Tasks breakdown
         var tasksDone = 0
         var tasksDoneLate = 0
         var tasksMissed = 0
@@ -113,25 +108,71 @@ object DailyRollupEngine {
             }
         }
 
-        // 4. Check-ins averages.
-        val checkInEvents = events.filter { it.stream == EventStreams.CHECKIN }
+        // 4. Check-ins, Websites, Notifications, and Steps
         val moods = mutableListOf<Int>()
         val energies = mutableListOf<Int>()
         val stresses = mutableListOf<Int>()
         var checkInCount = 0
 
-        for (event in checkInEvents) {
-            val payload = runCatching {
-                json.decodeFromJsonElement<CheckInPayload>(event.payload)
-            }.getOrNull() ?: continue
+        val domainCounts = mutableMapOf<String, Int>()
+        var webVisitCount = 0
+        var webUnavailableCount = 0
+        var notificationCount = 0
+        var stepCount = 0
 
-            checkInCount++
-            payload.mood?.let { moods.add(it) }
-            payload.energy?.let { energies.add(it) }
-            payload.stress?.let { stresses.add(it) }
+        for (event in events) {
+            when (event.stream) {
+                EventStreams.CHECKIN -> {
+                    val payload = runCatching {
+                        json.decodeFromJsonElement<CheckInPayload>(event.payload)
+                    }.getOrNull() ?: continue
+                    checkInCount++
+                    payload.mood?.let { moods.add(it) }
+                    payload.energy?.let { energies.add(it) }
+                    payload.stress?.let { stresses.add(it) }
+                }
+
+                EventStreams.WEB -> {
+                    val payload = runCatching {
+                        json.decodeFromJsonElement<WebVisitPayload>(event.payload)
+                    }.getOrNull() ?: continue
+                    when (payload.status) {
+                        WebVisitPayload.STATUS_OK -> {
+                            val domain = payload.domain?.trim().orEmpty()
+                            if (domain.isNotEmpty()) {
+                                webVisitCount++
+                                domainCounts[domain] = (domainCounts[domain] ?: 0) + 1
+                            }
+                        }
+
+                        WebVisitPayload.STATUS_URL_UNAVAILABLE -> webUnavailableCount++
+                    }
+                }
+
+                EventStreams.NOTIF_COUNT -> {
+                    val payload = runCatching {
+                        json.decodeFromJsonElement<NotifCountPayload>(event.payload)
+                    }.getOrNull() ?: continue
+                    notificationCount += payload.count.coerceAtLeast(0)
+                }
+
+                EventStreams.STEPS -> {
+                    val payload = runCatching {
+                        json.decodeFromJsonElement<StepsPayload>(event.payload)
+                    }.getOrNull() ?: continue
+                    stepCount += payload.deltaSteps.coerceAtLeast(0)
+                }
+            }
         }
 
-        // 5. Primary sleep night (nap == false).
+        val topDomains = domainCounts.entries
+            .map { (domain, count) -> DomainVisitSummary(domain, count) }
+            .sortedWith(
+                compareByDescending<DomainVisitSummary> { it.visitCount }
+                    .thenBy { it.domain }
+            )
+
+        // 5. Primary sleep night (nap == false)
         val primarySleep = sleepNights.firstOrNull { !it.nap }
         val sleepDurationMs = primarySleep?.let { (it.wakeTs - it.bedTs).coerceAtLeast(0L) }
 
@@ -157,7 +198,12 @@ object DailyRollupEngine {
             sleepWakeTs = primarySleep?.wakeTs,
             sleepDurationMs = sleepDurationMs,
             sleepConfidence = primarySleep?.confidence,
-            sleepVerified = primarySleep?.verified
+            sleepVerified = primarySleep?.verified,
+            webVisitCount = webVisitCount,
+            webUnavailableCount = webUnavailableCount,
+            topDomains = topDomains,
+            notificationCount = notificationCount,
+            stepCount = stepCount
         )
     }
 }

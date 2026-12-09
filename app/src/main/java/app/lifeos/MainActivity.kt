@@ -90,6 +90,7 @@ class MainActivity : FragmentActivity() {
                         onToggleAmoledDark = moreViewModel::setAmoledDark,
                         onSelectSleepMorningTime = moreViewModel::setSleepMorningTime,
                         onSelectSleepMiddayTime = moreViewModel::setSleepMiddayTime,
+                        onToggleStream = moreViewModel::setStreamEnabled,
                         pendingEditSleepDate = pendingEditSleepDate,
                         onConsumeEditSleepDate = { pendingEditSleepDate = null },
                         pendingOpenDriveBackup = pendingOpenDriveBackup,

@@ -314,7 +314,10 @@ class TodayViewModel @Inject constructor(
             tasksDoneCount = tasksDone,
             tasksTotalCount = tasksTotal,
             moodEnergySummary = moodEnergySummary,
-            checkInCount = rollup.checkInCount
+            checkInCount = rollup.checkInCount,
+            stepCount = rollup.stepCount,
+            notificationCount = rollup.notificationCount,
+            webVisitCount = rollup.webVisitCount
         )
     }
 

@@ -15,12 +15,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -43,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +76,7 @@ fun TodayScreen(
     onSubmitCheckIn: () -> Unit,
     onOpenWeeklyTrends: () -> Unit = {},
     onOpenDriveBackup: () -> Unit = {},
+    onOpenWebsites: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var extraTaskInput by rememberSaveable { mutableStateOf("") }
@@ -242,6 +247,17 @@ fun TodayScreen(
                         }
                     }
                 }
+            }
+
+            // 1a. Compact Activity & Extras card (Steps, Notifications, Websites)
+            item(key = "activity_extras_card") {
+                ActivityExtrasCard(
+                    stepCount = glance.stepCount,
+                    notificationCount = glance.notificationCount,
+                    webVisitCount = glance.webVisitCount,
+                    onOpenWebsites = onOpenWebsites,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
 
             // 1b. Compact Weekly Trends card
@@ -484,6 +500,102 @@ fun TodayScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ActivityExtrasCard(
+    stepCount: Int,
+    notificationCount: Int,
+    webVisitCount: Int,
+    onOpenWebsites: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = LifeOsGroupedShapes.SingleItem,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                vertical = LifeOsDimens.ListTileVerticalPadding
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "ACTIVITY & EXTRAS",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ActivityExtraStatCell(
+                    icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                    value = String.format(Locale.US, "%,d", stepCount),
+                    label = "Steps",
+                    onClick = null,
+                    modifier = Modifier.weight(1f)
+                )
+                ActivityExtraStatCell(
+                    icon = Icons.Rounded.NotificationsNone,
+                    value = notificationCount.toString(),
+                    label = "Notifs",
+                    onClick = null,
+                    modifier = Modifier.weight(1f)
+                )
+                ActivityExtraStatCell(
+                    icon = Icons.Rounded.Language,
+                    value = "$webVisitCount ${if (webVisitCount == 1) "visit" else "visits"}",
+                    label = "Websites",
+                    onClick = onOpenWebsites,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityExtraStatCell(
+    icon: ImageVector,
+    value: String,
+    label: String,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val cellModifier = if (onClick != null) {
+        modifier.clickable(onClick = onClick)
+    } else {
+        modifier
+    }
+
+    Column(
+        modifier = cellModifier.padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

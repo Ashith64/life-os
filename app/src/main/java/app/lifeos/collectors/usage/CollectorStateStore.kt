@@ -27,7 +27,8 @@ data class CollectorStateSnapshot(
     val lastHeartbeatTs: Long = 0L,
     val lastCollectorRunTs: Long = 0L,
     val lastCollectorSource: String? = null,
-    val lastCollectorError: String? = null
+    val lastCollectorError: String? = null,
+    val lastStepCounterValue: Long? = null
 )
 
 @Singleton
@@ -52,7 +53,8 @@ class CollectorStateStore @Inject constructor(
             lastHeartbeatTs = prefs[KEY_LAST_HEARTBEAT_TS] ?: 0L,
             lastCollectorRunTs = prefs[KEY_LAST_COLLECTOR_RUN_TS] ?: 0L,
             lastCollectorSource = prefs[KEY_LAST_COLLECTOR_SOURCE],
-            lastCollectorError = prefs[KEY_LAST_COLLECTOR_ERROR]
+            lastCollectorError = prefs[KEY_LAST_COLLECTOR_ERROR],
+            lastStepCounterValue = prefs[KEY_LAST_STEP_COUNTER]
         )
     }
 
@@ -63,7 +65,8 @@ class CollectorStateStore @Inject constructor(
         openSessionState: OpenSessionState,
         heartbeatTs: Long,
         runTs: Long,
-        source: String
+        source: String,
+        lastStepCounterValue: Long? = null
     ) {
         val encodedOpenSession = json.encodeToString(openSessionState)
         context.collectorStateDataStore.edit { prefs ->
@@ -72,6 +75,9 @@ class CollectorStateStore @Inject constructor(
             prefs[KEY_LAST_HEARTBEAT_TS] = heartbeatTs
             prefs[KEY_LAST_COLLECTOR_RUN_TS] = runTs
             prefs[KEY_LAST_COLLECTOR_SOURCE] = source
+            if (lastStepCounterValue != null) {
+                prefs[KEY_LAST_STEP_COUNTER] = lastStepCounterValue
+            }
             prefs.remove(KEY_LAST_COLLECTOR_ERROR)
         }
     }
@@ -95,5 +101,6 @@ class CollectorStateStore @Inject constructor(
         val KEY_LAST_COLLECTOR_RUN_TS = longPreferencesKey("last_collector_run_ts")
         val KEY_LAST_COLLECTOR_SOURCE = stringPreferencesKey("last_collector_source")
         val KEY_LAST_COLLECTOR_ERROR = stringPreferencesKey("last_collector_error")
+        val KEY_LAST_STEP_COUNTER = longPreferencesKey("last_step_counter")
     }
 }
