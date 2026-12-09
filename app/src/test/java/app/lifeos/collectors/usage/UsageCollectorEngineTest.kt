@@ -109,7 +109,62 @@ class UsageCollectorEngineTest {
         assertEquals(25 * 60_000L, session.durationMs)
         assertNull(out2.nextState.openAppPackage)
         assertNull(out2.nextState.openAppStartTs)
+        assertTrue(out2.nextState.activeAppClasses.isEmpty())
         assertEquals(t3, out2.nextState.lastProcessedTs)
+    }
+
+    @Test
+    fun keepsSessionOpenAcrossMultiActivityTransitionsWithinSamePackage() {
+        val t1 = Instant.parse("2026-12-09T08:00:00Z").toEpochMilli()
+        val t2 = Instant.parse("2026-12-09T08:02:00Z").toEpochMilli()
+        val t3 = Instant.parse("2026-12-09T08:02:01Z").toEpochMilli()
+        val t4 = Instant.parse("2026-12-09T08:02:02Z").toEpochMilli()
+        val t5 = Instant.parse("2026-12-09T08:10:00Z").toEpochMilli()
+
+        val pkg = "com.example.browser"
+        val activityA = "com.example.browser.MainActivity"
+        val activityB = "com.example.browser.SettingsActivity"
+
+        // Split across two runs to also verify activeAppClasses persistence across watermarks
+        val run1 = UsageCollectorEngine.process(
+            rawEvents = listOf(
+                RawUsageEvent(t1, UsageEventType.ACTIVITY_RESUMED, pkg, className = activityA),
+                RawUsageEvent(t2, UsageEventType.ACTIVITY_RESUMED, pkg, className = activityB),
+                RawUsageEvent(t3, UsageEventType.ACTIVITY_PAUSED, pkg, className = activityA),
+                RawUsageEvent(t4, UsageEventType.ACTIVITY_STOPPED, pkg, className = activityA)
+            ),
+            previousState = OpenSessionState(),
+            tzOffsetMinProvider = istOffsetMin,
+            cutoffHour = 4,
+            appVersion = appVersion
+        )
+
+        // Session must remain open because activityB is still active
+        assertTrue(run1.appSessionEvents.isEmpty())
+        assertEquals(pkg, run1.nextState.openAppPackage)
+        assertEquals(t1, run1.nextState.openAppStartTs)
+        assertEquals(setOf(activityB), run1.nextState.activeAppClasses)
+
+        val run2 = UsageCollectorEngine.process(
+            rawEvents = listOf(
+                RawUsageEvent(t5, UsageEventType.ACTIVITY_PAUSED, pkg, className = activityB)
+            ),
+            previousState = run1.nextState,
+            tzOffsetMinProvider = istOffsetMin,
+            cutoffHour = 4,
+            appVersion = appVersion
+        )
+
+        assertEquals(1, run2.appSessionEvents.size)
+        val session = json.decodeFromJsonElement<AppSessionPayload>(run2.appSessionEvents[0].payload)
+        assertEquals(pkg, session.packageName)
+        assertEquals(t1, session.startTs)
+        assertEquals(t5, session.endTs)
+        assertEquals(10 * 60_000L, session.durationMs)
+        assertEquals(UsageEventType.ACTIVITY_PAUSED.name, session.closeReason)
+        assertNull(run2.nextState.openAppPackage)
+        assertNull(run2.nextState.openAppStartTs)
+        assertTrue(run2.nextState.activeAppClasses.isEmpty())
     }
 
     @Test
@@ -158,7 +213,12 @@ class UsageCollectorEngineTest {
         val output = UsageCollectorEngine.process(
             rawEvents = listOf(
                 RawUsageEvent(t1, UsageEventType.SCREEN_INTERACTIVE, "android"),
-                RawUsageEvent(t1, UsageEventType.ACTIVITY_RESUMED, "com.example.chat"),
+                RawUsageEvent(
+                    t1,
+                    UsageEventType.ACTIVITY_RESUMED,
+                    "com.example.chat",
+                    className = "com.example.chat.ChatActivity"
+                ),
                 RawUsageEvent(t2, UsageEventType.SCREEN_NON_INTERACTIVE, "android")
             ),
             previousState = OpenSessionState(),
@@ -174,25 +234,36 @@ class UsageCollectorEngineTest {
         assertEquals(UsageEventType.SCREEN_NON_INTERACTIVE.name, session.closeReason)
         assertFalse(output.nextState.isScreenInteractive)
         assertNull(output.nextState.openAppPackage)
+        assertTrue(output.nextState.activeAppClasses.isEmpty())
     }
 
     @Test
     fun closesSessionOnShutdownAndIgnoresOpenEventsUntilStartup() {
         val t1 = Instant.parse("2026-12-09T10:00:00Z").toEpochMilli()
         val tShutdown = Instant.parse("2026-12-09T10:03:00Z").toEpochMilli()
+        val tPhantomScreen = Instant.parse("2026-12-09T10:03:30Z").toEpochMilli()
         val tPhantomResume = Instant.parse("2026-12-09T10:04:00Z").toEpochMilli()
         val tStartup = Instant.parse("2026-12-09T10:10:00Z").toEpochMilli()
         val tResumeAfter = Instant.parse("2026-12-09T10:11:00Z").toEpochMilli()
         val tPauseAfter = Instant.parse("2026-12-09T10:16:00Z").toEpochMilli()
 
-        val output = UsageCollectorEngine.process(
+        // First verify SCREEN_INTERACTIVE while powered off keeps isScreenInteractive = false
+        val whileOff = UsageCollectorEngine.process(
             rawEvents = listOf(
-                RawUsageEvent(t1, UsageEventType.ACTIVITY_RESUMED, "com.example.before"),
+                RawUsageEvent(
+                    t1,
+                    UsageEventType.ACTIVITY_RESUMED,
+                    "com.example.before",
+                    className = "com.example.before.MainActivity"
+                ),
                 RawUsageEvent(tShutdown, UsageEventType.DEVICE_SHUTDOWN, "android"),
-                RawUsageEvent(tPhantomResume, UsageEventType.ACTIVITY_RESUMED, "com.example.phantom"),
-                RawUsageEvent(tStartup, UsageEventType.DEVICE_STARTUP, "android"),
-                RawUsageEvent(tResumeAfter, UsageEventType.ACTIVITY_RESUMED, "com.example.after"),
-                RawUsageEvent(tPauseAfter, UsageEventType.ACTIVITY_PAUSED, "com.example.after")
+                RawUsageEvent(tPhantomScreen, UsageEventType.SCREEN_INTERACTIVE, "android"),
+                RawUsageEvent(
+                    tPhantomResume,
+                    UsageEventType.ACTIVITY_RESUMED,
+                    "com.example.phantom",
+                    className = "com.example.phantom.MainActivity"
+                )
             ),
             previousState = OpenSessionState(),
             tzOffsetMinProvider = istOffsetMin,
@@ -200,24 +271,57 @@ class UsageCollectorEngineTest {
             appVersion = appVersion
         )
 
-        // Screen events include DEVICE_SHUTDOWN and DEVICE_STARTUP
+        assertTrue(whileOff.nextState.isPoweredOff)
+        assertFalse(whileOff.nextState.isScreenInteractive)
+        assertNull(whileOff.nextState.openAppPackage)
+        assertTrue(whileOff.nextState.activeAppClasses.isEmpty())
         assertEquals(
-            listOf(UsageEventType.DEVICE_SHUTDOWN.name, UsageEventType.DEVICE_STARTUP.name),
-            output.screenEvents.map { it.type }
+            listOf(UsageEventType.DEVICE_SHUTDOWN.name, UsageEventType.SCREEN_INTERACTIVE.name),
+            whileOff.screenEvents.map { it.type }
+        )
+
+        val afterBoot = UsageCollectorEngine.process(
+            rawEvents = listOf(
+                RawUsageEvent(tStartup, UsageEventType.DEVICE_STARTUP, "android"),
+                RawUsageEvent(
+                    tResumeAfter,
+                    UsageEventType.ACTIVITY_RESUMED,
+                    "com.example.after",
+                    className = "com.example.after.MainActivity"
+                ),
+                RawUsageEvent(
+                    tPauseAfter,
+                    UsageEventType.ACTIVITY_PAUSED,
+                    "com.example.after",
+                    className = "com.example.after.MainActivity"
+                )
+            ),
+            previousState = whileOff.nextState,
+            tzOffsetMinProvider = istOffsetMin,
+            cutoffHour = 4,
+            appVersion = appVersion
+        )
+
+        assertEquals(
+            listOf(UsageEventType.DEVICE_STARTUP.name),
+            afterBoot.screenEvents.map { it.type }
         )
 
         // Only "before" (closed by DEVICE_SHUTDOWN) and "after" exist; "phantom" was ignored.
-        assertEquals(2, output.appSessionEvents.size)
-        val first = json.decodeFromJsonElement<AppSessionPayload>(output.appSessionEvents[0].payload)
+        assertEquals(1, whileOff.appSessionEvents.size)
+        val first = json.decodeFromJsonElement<AppSessionPayload>(whileOff.appSessionEvents[0].payload)
         assertEquals("com.example.before", first.packageName)
         assertEquals(3 * 60_000L, first.durationMs)
         assertEquals(UsageEventType.DEVICE_SHUTDOWN.name, first.closeReason)
 
-        val second = json.decodeFromJsonElement<AppSessionPayload>(output.appSessionEvents[1].payload)
+        assertEquals(1, afterBoot.appSessionEvents.size)
+        val second = json.decodeFromJsonElement<AppSessionPayload>(afterBoot.appSessionEvents[0].payload)
         assertEquals("com.example.after", second.packageName)
         assertEquals(5 * 60_000L, second.durationMs)
         assertEquals(UsageEventType.ACTIVITY_PAUSED.name, second.closeReason)
-        assertFalse(output.nextState.isPoweredOff)
+        assertFalse(afterBoot.nextState.isPoweredOff)
+        assertFalse(afterBoot.nextState.isScreenInteractive)
+        assertTrue(afterBoot.nextState.activeAppClasses.isEmpty())
     }
 
     @Test

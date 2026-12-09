@@ -13,6 +13,8 @@ data class OpenSessionState(
     val openAppPackage: String? = null,
     @SerialName("open_app_start_ts")
     val openAppStartTs: Long? = null,
+    @SerialName("active_app_classes")
+    val activeAppClasses: Set<String> = emptySet(),
     @SerialName("is_screen_interactive")
     val isScreenInteractive: Boolean = false,
     @SerialName("is_powered_off")

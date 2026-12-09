@@ -46,11 +46,14 @@ data class UsageCollectionOutput(
  * Pure Kotlin usage event ingestion and app-session state machine.
  *
  * Rules (per docs/DATA_SCHEMA.md Section 4):
- * - De-duplicates raw events on (tsUtc, type, packageName).
+ * - De-duplicates raw events on (tsUtc, type, packageName, className).
  * - Skips events already processed at or before [OpenSessionState.lastProcessedTs].
  * - Uses deterministic UUIDs so re-ingesting overlapping windows is idempotent in Room.
+ * - Tracks active activity classes within the foreground package so intra-app activity
+ *   transitions do not prematurely close an open session.
  * - Closes any open app session on SCREEN_NON_INTERACTIVE or DEVICE_SHUTDOWN.
- * - Ignores app resume/pause/stop events between DEVICE_SHUTDOWN and DEVICE_STARTUP.
+ * - Ignores app resume/pause/stop events and screen-interactive state changes between
+ *   DEVICE_SHUTDOWN and DEVICE_STARTUP.
  * - Splits completed app sessions cleanly across logical-day cutoff boundaries.
  */
 object UsageCollectorEngine {
@@ -60,6 +63,13 @@ object UsageCollectorEngine {
     const val CLOSE_REASON_SWITCHED_APP = "SWITCHED_APP"
 
     private val json: Json = EventEnvelope.DefaultJson
+
+    private data class DedupeKey(
+        val tsUtc: Long,
+        val type: UsageEventType,
+        val packageName: String,
+        val className: String?
+    )
 
     fun process(
         rawEvents: List<RawUsageEvent>,
@@ -73,12 +83,13 @@ object UsageCollectorEngine {
             .filter { event ->
                 previousState.lastProcessedTs == 0L || event.tsUtc > previousState.lastProcessedTs
             }
-            .distinctBy { Triple(it.tsUtc, it.type, it.packageName) }
+            .distinctBy { DedupeKey(it.tsUtc, it.type, it.packageName, it.className) }
             .sortedWith(
                 compareBy<RawUsageEvent>(
                     { it.tsUtc },
                     { it.type.sortOrder },
-                    { it.packageName }
+                    { it.packageName },
+                    { it.className.orEmpty() }
                 )
             )
             .toList()
@@ -89,6 +100,7 @@ object UsageCollectorEngine {
 
         var openAppPackage = previousState.openAppPackage
         var openAppStartTs = previousState.openAppStartTs
+        val activeAppClasses = previousState.activeAppClasses.toMutableSet()
         var isScreenInteractive = previousState.isScreenInteractive
         var isPoweredOff = previousState.isPoweredOff
         var lastProcessedTs = previousState.lastProcessedTs
@@ -152,6 +164,22 @@ object UsageCollectorEngine {
             }
         }
 
+        fun closeOpenSession(endTs: Long, closeReason: String) {
+            val pkg = openAppPackage
+            val startTs = openAppStartTs
+            if (pkg != null && startTs != null) {
+                emitAppSessionSegments(
+                    packageName = pkg,
+                    sessionStartTs = startTs,
+                    sessionEndTs = endTs,
+                    closeReason = closeReason
+                )
+            }
+            openAppPackage = null
+            openAppStartTs = null
+            activeAppClasses.clear()
+        }
+
         fun emitScreenEvent(event: RawUsageEvent) {
             val tzOffsetMin = tzOffsetMinProvider(event.tsUtc)
             val localDate = DayCutoff.deriveLocalDate(event.tsUtc, tzOffsetMin, cutoffHour)
@@ -185,16 +213,10 @@ object UsageCollectorEngine {
             when (event.type) {
                 UsageEventType.DEVICE_SHUTDOWN -> {
                     emitScreenEvent(event)
-                    if (openAppPackage != null && openAppStartTs != null) {
-                        emitAppSessionSegments(
-                            packageName = openAppPackage,
-                            sessionStartTs = openAppStartTs,
-                            sessionEndTs = event.tsUtc,
-                            closeReason = UsageEventType.DEVICE_SHUTDOWN.name
-                        )
-                    }
-                    openAppPackage = null
-                    openAppStartTs = null
+                    closeOpenSession(
+                        endTs = event.tsUtc,
+                        closeReason = UsageEventType.DEVICE_SHUTDOWN.name
+                    )
                     isScreenInteractive = false
                     isPoweredOff = true
                 }
@@ -203,26 +225,24 @@ object UsageCollectorEngine {
                     emitScreenEvent(event)
                     openAppPackage = null
                     openAppStartTs = null
+                    activeAppClasses.clear()
+                    isScreenInteractive = false
                     isPoweredOff = false
                 }
 
                 UsageEventType.SCREEN_INTERACTIVE -> {
                     emitScreenEvent(event)
-                    isScreenInteractive = true
+                    if (!isPoweredOff) {
+                        isScreenInteractive = true
+                    }
                 }
 
                 UsageEventType.SCREEN_NON_INTERACTIVE -> {
                     emitScreenEvent(event)
-                    if (openAppPackage != null && openAppStartTs != null) {
-                        emitAppSessionSegments(
-                            packageName = openAppPackage,
-                            sessionStartTs = openAppStartTs,
-                            sessionEndTs = event.tsUtc,
-                            closeReason = UsageEventType.SCREEN_NON_INTERACTIVE.name
-                        )
-                    }
-                    openAppPackage = null
-                    openAppStartTs = null
+                    closeOpenSession(
+                        endTs = event.tsUtc,
+                        closeReason = UsageEventType.SCREEN_NON_INTERACTIVE.name
+                    )
                     isScreenInteractive = false
                 }
 
@@ -234,33 +254,40 @@ object UsageCollectorEngine {
                 UsageEventType.ACTIVITY_RESUMED -> {
                     if (isPoweredOff || event.packageName.isBlank()) continue
                     if (openAppPackage == event.packageName && openAppStartTs != null) {
-                        // Same package resumed again while still open; keep original start timestamp.
+                        event.className?.let { activeAppClasses.add(it) }
                         continue
                     }
                     if (openAppPackage != null && openAppStartTs != null) {
-                        emitAppSessionSegments(
-                            packageName = openAppPackage,
-                            sessionStartTs = openAppStartTs,
-                            sessionEndTs = event.tsUtc,
+                        closeOpenSession(
+                            endTs = event.tsUtc,
                             closeReason = CLOSE_REASON_SWITCHED_APP
                         )
                     }
                     openAppPackage = event.packageName
                     openAppStartTs = event.tsUtc
+                    activeAppClasses.clear()
+                    event.className?.let { activeAppClasses.add(it) }
                 }
 
                 UsageEventType.ACTIVITY_PAUSED,
                 UsageEventType.ACTIVITY_STOPPED -> {
                     if (isPoweredOff || event.packageName.isBlank()) continue
                     if (openAppPackage == event.packageName && openAppStartTs != null) {
-                        emitAppSessionSegments(
-                            packageName = openAppPackage,
-                            sessionStartTs = openAppStartTs,
-                            sessionEndTs = event.tsUtc,
-                            closeReason = event.type.name
-                        )
-                        openAppPackage = null
-                        openAppStartTs = null
+                        val className = event.className
+                        if (className == null || activeAppClasses.isEmpty()) {
+                            closeOpenSession(
+                                endTs = event.tsUtc,
+                                closeReason = event.type.name
+                            )
+                        } else {
+                            activeAppClasses.remove(className)
+                            if (activeAppClasses.isEmpty()) {
+                                closeOpenSession(
+                                    endTs = event.tsUtc,
+                                    closeReason = event.type.name
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -269,6 +296,7 @@ object UsageCollectorEngine {
         val nextState = OpenSessionState(
             openAppPackage = openAppPackage,
             openAppStartTs = openAppStartTs,
+            activeAppClasses = activeAppClasses.toSet(),
             isScreenInteractive = isScreenInteractive,
             isPoweredOff = isPoweredOff,
             lastProcessedTs = lastProcessedTs
