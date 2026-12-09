@@ -1,0 +1,557 @@
+package app.lifeos.ui.today
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import app.lifeos.core.checkins.CheckInRecord
+import app.lifeos.core.db.entity.TaskInstanceEntity
+import app.lifeos.core.tasks.TaskStatus
+import app.lifeos.ui.theme.LifeOsDimens
+import app.lifeos.ui.theme.LifeOsGroupedShapes
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun TodayScreen(
+    uiState: TodayUiState,
+    onToggleTask: (TaskInstanceEntity) -> Unit,
+    onAddExtraTask: (String) -> Unit,
+    onDeleteExtraTask: (Long) -> Unit,
+    onSelectMood: (Int) -> Unit,
+    onSelectEnergy: (Int) -> Unit,
+    onSelectStress: (Int) -> Unit,
+    onToggleTag: (String) -> Unit,
+    onSubmitCheckIn: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var extraTaskInput by rememberSaveable { mutableStateOf("") }
+
+    val completedCount = uiState.todayTasks.count {
+        it.status == TaskStatus.DONE || it.status == TaskStatus.DONE_LATE
+    }
+    val totalCount = uiState.todayTasks.size
+    val latestCheckIn = uiState.todayCheckIns.lastOrNull()
+
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(
+                        text = "Today",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    if (uiState.todayDate.isNotEmpty()) {
+                        Text(
+                            text = uiState.todayDate,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            )
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = LifeOsDimens.ScreenHorizontalPadding,
+                end = LifeOsDimens.ScreenHorizontalPadding,
+                top = 4.dp,
+                bottom = 24.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
+        ) {
+            // 1. Glance summary row (2-column Mindful grid)
+            item(key = "glance_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
+                ) {
+                    Surface(
+                        shape = LifeOsGroupedShapes.GridTopLeft,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "$completedCount / $totalCount",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "Tasks done",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = LifeOsGroupedShapes.GridTopRight,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = latestCheckIn?.let { formatCheckInSummary(it) } ?: "—",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "Check-ins (${uiState.todayCheckIns.size})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Read-only Missed Yesterday strip (only when yesterday has missed recurring defaults)
+            if (uiState.missedYesterdayTasks.isNotEmpty()) {
+                item(key = "missed_yesterday_strip") {
+                    Surface(
+                        shape = LifeOsGroupedShapes.SingleItem,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "MISSED YESTERDAY (${uiState.yesterdayDate})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                uiState.missedYesterdayTasks.forEach { missed ->
+                                    Surface(
+                                        shape = LifeOsGroupedShapes.VerticalMiddle,
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                                    ) {
+                                        Text(
+                                            text = missed.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Today's Tasks section
+            item(key = "hdr_tasks") {
+                SectionHeader("TODAY'S TASKS")
+            }
+
+            if (uiState.todayTasks.isEmpty()) {
+                item(key = "empty_tasks") {
+                    Surface(
+                        shape = LifeOsGroupedShapes.VerticalTop,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No tasks for today yet. Add an extra task below or configure daily templates in More.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding)
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = uiState.todayTasks,
+                    key = { _, item -> "task_${item.id}" }
+                ) { index, task ->
+                    val shape = if (index == 0) {
+                        LifeOsGroupedShapes.VerticalTop
+                    } else {
+                        LifeOsGroupedShapes.VerticalMiddle
+                    }
+                    TaskRowCard(
+                        task = task,
+                        shape = shape,
+                        onToggle = { onToggleTask(task) },
+                        onDelete = if (task.isExtra) {
+                            { onDeleteExtraTask(task.id) }
+                        } else {
+                            null
+                        }
+                    )
+                }
+            }
+
+            // Quick-add extra task bar (bottom of Tasks group)
+            item(key = "quick_add_extra") {
+                Surface(
+                    shape = LifeOsGroupedShapes.VerticalBottom,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                            vertical = 10.dp
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = extraTaskInput,
+                            onValueChange = { extraTaskInput = it },
+                            placeholder = { Text("Quick-add extra task...") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (extraTaskInput.isNotBlank()) {
+                                        onAddExtraTask(extraTaskInput)
+                                        extraTaskInput = ""
+                                    }
+                                }
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalIconButton(
+                            onClick = {
+                                if (extraTaskInput.isNotBlank()) {
+                                    onAddExtraTask(extraTaskInput)
+                                    extraTaskInput = ""
+                                }
+                            },
+                            enabled = extraTaskInput.isNotBlank()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add extra task"
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. One-Tap Check-In section
+            item(key = "hdr_checkin") {
+                SectionHeader("QUICK CHECK-IN")
+            }
+
+            item(key = "checkin_card") {
+                val cardShape = if (uiState.todayCheckIns.isEmpty()) {
+                    LifeOsGroupedShapes.SingleItem
+                } else {
+                    LifeOsGroupedShapes.VerticalTop
+                }
+                Surface(
+                    shape = cardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RatingScaleRow(
+                            label = "Mood",
+                            selected = uiState.selectedMood,
+                            onSelect = onSelectMood
+                        )
+                        RatingScaleRow(
+                            label = "Energy",
+                            selected = uiState.selectedEnergy,
+                            onSelect = onSelectEnergy
+                        )
+                        RatingScaleRow(
+                            label = "Stress",
+                            selected = uiState.selectedStress,
+                            onSelect = onSelectStress
+                        )
+
+                        Text(
+                            text = "Context tags (optional)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            uiState.availableTags.forEach { tag ->
+                                FilterChip(
+                                    selected = tag in uiState.selectedTags,
+                                    onClick = { onToggleTag(tag) },
+                                    label = { Text(tag) }
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = onSubmitCheckIn,
+                            enabled = uiState.canSubmitCheckIn,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Log Check-In")
+                        }
+                    }
+                }
+            }
+
+            // Recent check-ins today
+            if (uiState.todayCheckIns.isNotEmpty()) {
+                val reversed = uiState.todayCheckIns.asReversed()
+                itemsIndexed(
+                    items = reversed,
+                    key = { _, item -> "checkin_${item.id}" }
+                ) { index, checkIn ->
+                    val shape = if (index == reversed.lastIndex) {
+                        LifeOsGroupedShapes.VerticalBottom
+                    } else {
+                        LifeOsGroupedShapes.VerticalMiddle
+                    }
+                    CheckInHistoryRow(record = checkIn, shape = shape)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp)
+    )
+}
+
+@Composable
+private fun TaskRowCard(
+    task: TaskInstanceEntity,
+    shape: Shape,
+    onToggle: () -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    val isDone = task.status == TaskStatus.DONE || task.status == TaskStatus.DONE_LATE
+    val isLate = task.status == TaskStatus.DONE_LATE
+
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                vertical = LifeOsDimens.ListTileVerticalPadding
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = if (isDone) "Completed" else "Open",
+                tint = if (isDone) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
+                    color = if (isDone) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+
+                val subtitleParts = buildList {
+                    if (task.daysOverdue > 0) {
+                        add("+${task.daysOverdue}d overdue (from ${task.originDate})")
+                    }
+                    if (isLate) {
+                        add("Done late")
+                    } else if (task.isExtra) {
+                        add("Extra")
+                    }
+                }
+                if (subtitleParts.isNotEmpty()) {
+                    Text(
+                        text = subtitleParts.joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (task.daysOverdue > 0 && !isDone) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+
+            if (onDelete != null) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete extra task",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RatingScaleRow(
+    label: String,
+    selected: Int?,
+    onSelect: (Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            (1..5).forEach { value ->
+                FilterChip(
+                    selected = selected == value,
+                    onClick = { onSelect(value) },
+                    label = { Text(value.toString()) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckInHistoryRow(
+    record: CheckInRecord,
+    shape: Shape
+) {
+    val timeText = Instant.ofEpochMilli(record.tsUtc)
+        .atOffset(ZoneOffset.ofTotalSeconds(record.tzOffsetMin * 60))
+        .format(TIME_FORMATTER)
+
+    val metrics = buildList {
+        record.mood?.let { add("M:$it") }
+        record.energy?.let { add("E:$it") }
+        record.stress?.let { add("S:$it") }
+    }.joinToString("  ")
+
+    val tagsText = if (record.tags.isNotEmpty()) {
+        " • ${record.tags.joinToString(", ")}"
+    } else {
+        ""
+    }
+
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                vertical = 10.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "$metrics$tagsText",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = timeText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun formatCheckInSummary(record: CheckInRecord): String {
+    return buildList {
+        record.mood?.let { add("M$it") }
+        record.energy?.let { add("E$it") }
+        record.stress?.let { add("S$it") }
+    }.joinToString(" ")
+}
+
+private val TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm", Locale.US)

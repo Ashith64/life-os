@@ -55,6 +55,8 @@ import app.lifeos.ui.tasks.TaskTemplatesScreen
 import app.lifeos.ui.tasks.TaskTemplatesViewModel
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
+import app.lifeos.ui.today.TodayScreen
+import app.lifeos.ui.today.TodayViewModel
 
 @Composable
 fun LifeOsAppShell(
@@ -118,9 +120,18 @@ fun LifeOsAppShell(
                 .padding(innerPadding)
         ) {
             composable(TopLevelTab.TODAY.route) {
-                TabPlaceholderScreen(
-                    title = "Today",
-                    subtitle = "Daily summary, tasks, and quick check-ins will live here."
+                val todayViewModel: TodayViewModel = hiltViewModel()
+                val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
+                TodayScreen(
+                    uiState = todayState,
+                    onToggleTask = todayViewModel::toggleTask,
+                    onAddExtraTask = todayViewModel::addExtraTask,
+                    onDeleteExtraTask = todayViewModel::deleteExtraTask,
+                    onSelectMood = todayViewModel::selectMood,
+                    onSelectEnergy = todayViewModel::selectEnergy,
+                    onSelectStress = todayViewModel::selectStress,
+                    onToggleTag = todayViewModel::toggleTag,
+                    onSubmitCheckIn = todayViewModel::submitCheckIn
                 )
             }
             composable(TopLevelTab.SLEEP.route) {
