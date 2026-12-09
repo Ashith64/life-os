@@ -23,4 +23,6 @@ enum class TopLevelTab(
 object NestedRoutes {
     const val SETUP_HEALTH = "setup_health"
     const val DIAGNOSTICS = "diagnostics"
+    const val TASK_TEMPLATES = "task_templates"
+    const val JOURNAL_QUESTIONS = "journal_questions"
 }
