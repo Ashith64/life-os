@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -21,9 +24,49 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val localProps = Properties().apply {
+        val localFile = rootProject.file("local.properties")
+        if (localFile.exists() && localFile.isFile) {
+            localFile.inputStream().use { load(it) }
+        }
+    }
+
+    fun releaseSetting(key: String): String? =
+        localProps.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: System.getenv(key)?.trim()?.takeIf { it.isNotEmpty() }
+
+    val releaseStorePath = releaseSetting("LIFEOS_KEYSTORE_PATH")
+    val releaseStorePassword = releaseSetting("LIFEOS_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = releaseSetting("LIFEOS_KEY_ALIAS")
+    val releaseKeyPassword = releaseSetting("LIFEOS_KEY_PASSWORD")
+    val hasReleaseSigning = releaseStorePath != null &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null &&
+        File(releaseStorePath).isFile
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = File(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
