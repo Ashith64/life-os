@@ -282,6 +282,7 @@ fun LifeOsAppShell(
                 DriveBackupScreen(
                     uiState = driveState,
                     onConnectDrive = driveViewModel::connectDrive,
+                    onConnectWithAccount = driveViewModel::connectWithAccount,
                     onConsentResult = driveViewModel::onConsentResult,
                     onConsumeConsentIntent = driveViewModel::consumeConsentIntent,
                     onDisconnectDrive = driveViewModel::disconnectDrive,

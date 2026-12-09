@@ -1,5 +1,6 @@
 package app.lifeos.ui.sync
 
+import android.accounts.Account
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.lifecycle.ViewModel
@@ -31,6 +32,7 @@ import javax.inject.Inject
 
 data class DriveBackupUiState(
     val driveConnected: Boolean = false,
+    val selectedAccountName: String? = null,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val lastSyncFormatted: String = "Never",
@@ -40,6 +42,7 @@ data class DriveBackupUiState(
     val usedBytes: Long = 0L,
     val limitBytes: Long = DEFAULT_DRIVE_LIMIT_BYTES,
     val pendingConsentIntent: PendingIntent? = null,
+    val pendingDirectConsentIntent: Intent? = null,
     val lastRestoreSummary: DriveRestoreSummary? = null
 ) {
     val storageUsageFraction: Float
@@ -77,13 +80,17 @@ class DriveBackupViewModel @Inject constructor(
     )
 
     private data class LocalWorkState(
+        val selectedAccountName: String? = null,
         val isBusy: Boolean = false,
         val statusMessage: String? = null,
         val pendingConsentIntent: PendingIntent? = null,
+        val pendingDirectConsentIntent: Intent? = null,
         val lastRestoreSummary: DriveRestoreSummary? = null
     )
 
-    private val localWorkState = MutableStateFlow(LocalWorkState())
+    private val localWorkState = MutableStateFlow(
+        LocalWorkState(selectedAccountName = authManager.getSelectedAccount()?.name)
+    )
     private var pendingAction: PendingDriveAction = PendingDriveAction.SYNC
 
     private val syncDaoSnapshot = combine(
@@ -113,6 +120,7 @@ class DriveBackupViewModel @Inject constructor(
 
         DriveBackupUiState(
             driveConnected = prefs.driveConnected,
+            selectedAccountName = work.selectedAccountName,
             isBusy = work.isBusy,
             statusMessage = work.statusMessage,
             lastSyncFormatted = formatTimestamp(effectiveLastSyncTs),
@@ -122,6 +130,7 @@ class DriveBackupViewModel @Inject constructor(
             usedBytes = prefs.driveUsedBytes ?: 0L,
             limitBytes = effectiveLimit,
             pendingConsentIntent = work.pendingConsentIntent,
+            pendingDirectConsentIntent = work.pendingDirectConsentIntent,
             lastRestoreSummary = work.lastRestoreSummary
         )
     }.stateIn(
@@ -129,6 +138,47 @@ class DriveBackupViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = DriveBackupUiState()
     )
+
+    fun selectGoogleAccount(account: Account?) {
+        authManager.setSelectedAccount(account)
+        localWorkState.update { it.copy(selectedAccountName = account?.name) }
+    }
+
+    fun connectWithAccount(account: Account) {
+        if (localWorkState.value.isBusy) return
+        pendingAction = PendingDriveAction.SYNC
+        authManager.setSelectedAccount(account)
+
+        viewModelScope.launch {
+            localWorkState.update {
+                it.copy(
+                    selectedAccountName = account.name,
+                    isBusy = true,
+                    statusMessage = "Authorizing Google Drive…"
+                )
+            }
+            when (val authState = authManager.authorizeWithAccount(account)) {
+                is DriveAuthState.Authorized -> onAuthorizedConnected()
+                is DriveAuthState.ResolutionRequired -> {
+                    val direct = authState.directIntent
+                    localWorkState.update {
+                        it.copy(
+                            isBusy = false,
+                            statusMessage = null,
+                            pendingConsentIntent = if (direct == null) authState.pendingIntent else null,
+                            pendingDirectConsentIntent = direct
+                        )
+                    }
+                }
+                is DriveAuthState.Error -> {
+                    preferencesRepository.recordDriveSyncError(authState.message)
+                    localWorkState.update {
+                        it.copy(isBusy = false, statusMessage = authState.message)
+                    }
+                }
+            }
+        }
+    }
 
     fun connectDrive() {
         if (localWorkState.value.isBusy) return
@@ -190,7 +240,12 @@ class DriveBackupViewModel @Inject constructor(
     }
 
     fun consumeConsentIntent() {
-        localWorkState.update { it.copy(pendingConsentIntent = null) }
+        localWorkState.update {
+            it.copy(
+                pendingConsentIntent = null,
+                pendingDirectConsentIntent = null
+            )
+        }
     }
 
     fun disconnectDrive() {

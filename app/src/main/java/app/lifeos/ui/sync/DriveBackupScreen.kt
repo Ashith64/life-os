@@ -1,5 +1,8 @@
 package app.lifeos.ui.sync
 
+import android.accounts.Account
+import android.accounts.AccountManager
+import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -52,6 +55,7 @@ import java.util.Locale
 fun DriveBackupScreen(
     uiState: DriveBackupUiState,
     onConnectDrive: () -> Unit,
+    onConnectWithAccount: (Account) -> Unit,
     onConsentResult: (Int, Intent?) -> Unit,
     onConsumeConsentIntent: () -> Unit,
     onDisconnectDrive: () -> Unit,
@@ -70,7 +74,32 @@ fun DriveBackupScreen(
         onConsentResult(activityResult.resultCode, activityResult.data)
     }
 
-    LaunchedEffect(uiState.pendingConsentIntent) {
+    val directConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { activityResult ->
+        onConsentResult(activityResult.resultCode, activityResult.data)
+    }
+
+    val accountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { activityResult ->
+        if (activityResult.resultCode == Activity.RESULT_OK) {
+            val data = activityResult.data
+            val accountName = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+            val accountType = data?.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE) ?: "com.google"
+            if (!accountName.isNullOrBlank()) {
+                onConnectWithAccount(Account(accountName, accountType))
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.pendingDirectConsentIntent, uiState.pendingConsentIntent) {
+        val directIntent = uiState.pendingDirectConsentIntent
+        if (directIntent != null) {
+            onConsumeConsentIntent()
+            directConsentLauncher.launch(directIntent)
+            return@LaunchedEffect
+        }
         val pendingIntent = uiState.pendingConsentIntent ?: return@LaunchedEffect
         onConsumeConsentIntent()
         val request = IntentSenderRequest.Builder(pendingIntent.intentSender).build()
@@ -128,8 +157,21 @@ fun DriveBackupScreen(
             item(key = "card_connection") {
                 ConnectionCard(
                     connected = uiState.driveConnected,
+                    selectedAccountName = uiState.selectedAccountName,
                     isBusy = uiState.isBusy,
                     onConnect = onConnectDrive,
+                    onChooseAccount = {
+                        val pickerIntent = AccountManager.newChooseAccountIntent(
+                            null,
+                            null,
+                            arrayOf("com.google"),
+                            null,
+                            null,
+                            null,
+                            null
+                        )
+                        accountPickerLauncher.launch(pickerIntent)
+                    },
                     onRequestDisconnect = { showDisconnectDialog = true }
                 )
             }
@@ -267,8 +309,10 @@ private fun StatusBannerCard(
 @Composable
 private fun ConnectionCard(
     connected: Boolean,
+    selectedAccountName: String?,
     isBusy: Boolean,
     onConnect: () -> Unit,
+    onChooseAccount: () -> Unit,
     onRequestDisconnect: () -> Unit
 ) {
     Surface(
@@ -301,7 +345,14 @@ private fun ConnectionCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (connected) "Connected to LifeLog folder" else "Not connected",
+                        text = when {
+                            connected && !selectedAccountName.isNullOrBlank() ->
+                                "Connected ($selectedAccountName)"
+                            connected -> "Connected to LifeLog folder"
+                            !selectedAccountName.isNullOrBlank() ->
+                                "Selected: $selectedAccountName"
+                            else -> "Not connected"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -349,6 +400,13 @@ private fun ConnectionCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Connect Google Drive")
+                }
+                OutlinedButton(
+                    onClick = onChooseAccount,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Choose Google Account")
                 }
             }
         }
