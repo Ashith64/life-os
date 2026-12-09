@@ -234,7 +234,7 @@ class LifeOsExporterTest {
 
         val rollupsCsv = String(entriesMap[LifeOsExporter.FILE_DAILY_ROLLUPS_CSV]!!, StandardCharsets.UTF_8)
         assertTrue(rollupsCsv.startsWith("schema_version,rollup_version,local_date,"))
-        assertTrue(rollupsCsv.contains("1,2,2026-12-09,"))
+        assertTrue(rollupsCsv.contains("1,${DailyRollupMetrics.CURRENT_ROLLUP_VERSION},2026-12-09,"))
 
         val sleepCsv = String(entriesMap[LifeOsExporter.FILE_SLEEP_NIGHTS_CSV]!!, StandardCharsets.UTF_8)
         assertTrue(sleepCsv.startsWith("schema_version,id,night_date,"))

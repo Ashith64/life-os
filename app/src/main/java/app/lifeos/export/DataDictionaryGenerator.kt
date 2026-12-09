@@ -81,6 +81,11 @@ object DataDictionaryGenerator {
         appendLine("| `sleep_duration_ms` | Long? | Primary sleep duration in milliseconds. |")
         appendLine("| `sleep_confidence` | Float? | Estimation confidence (`0.0..1.0`). |")
         appendLine("| `sleep_verified` | Boolean? | `true` if confirmed or edited by the user. |")
+        appendLine("| `web_visit_count` | Integer | Count of valid browser domain visits (`status=ok`). |")
+        appendLine("| `web_unavailable_count` | Integer | Count of browser visits where URL bar was unavailable (`status=url_unavailable`). |")
+        appendLine("| `top_domains_json` | JSON | Ranked list of `{domain, visit_count}`. |")
+        appendLine("| `notification_count` | Integer | Total notifications counted across apps (counts only, never content). |")
+        appendLine("| `step_count` | Integer | Total daily step deltas recorded from the hardware step counter. |")
         appendLine()
 
         appendLine("## 4. `csv/tasks.csv`")

@@ -691,14 +691,11 @@ class LifeOsExporter(
             return listOf(
                 EventEnvelope.CURRENT_SCHEMA_VERSION.toString(),
                 entity.rollupVersion.toString(),
-                entity.localDate,
-                null, null, null, null, null, null,
-                null, null, null, null, null,
-                null, null, null, null, null,
-                null, null, null
-            )
+                entity.localDate
+            ) + List(ROLLUP_CSV_HEADERS.size - 3) { null }
         }
         val topAppsJson = json.encodeToString(decoded.topApps)
+        val topDomainsJson = json.encodeToString(decoded.topDomains)
         return listOf(
             decoded.schemaVersion.toString(),
             decoded.rollupVersion.toString(),
@@ -721,7 +718,12 @@ class LifeOsExporter(
             decoded.sleepWakeTs?.toString(),
             decoded.sleepDurationMs?.toString(),
             decoded.sleepConfidence?.toString(),
-            decoded.sleepVerified?.toString()
+            decoded.sleepVerified?.toString(),
+            decoded.webVisitCount.toString(),
+            decoded.webUnavailableCount.toString(),
+            topDomainsJson,
+            decoded.notificationCount.toString(),
+            decoded.stepCount.toString()
         )
     }
 
@@ -810,7 +812,12 @@ class LifeOsExporter(
             "sleep_wake_ts",
             "sleep_duration_ms",
             "sleep_confidence",
-            "sleep_verified"
+            "sleep_verified",
+            "web_visit_count",
+            "web_unavailable_count",
+            "top_domains_json",
+            "notification_count",
+            "step_count"
         )
 
         val TASK_CSV_HEADERS: List<String> = listOf(
