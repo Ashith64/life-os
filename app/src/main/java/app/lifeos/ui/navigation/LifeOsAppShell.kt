@@ -3,6 +3,8 @@ package app.lifeos.ui.navigation
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -11,19 +13,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -34,17 +36,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.lifeos.core.prefs.ThemeMode
+import app.lifeos.core.prefs.UserPreferences
+import app.lifeos.security.BiometricCapability
+import app.lifeos.ui.settings.DiagnosticsScreen
+import app.lifeos.ui.settings.DiagnosticsViewModel
+import app.lifeos.ui.settings.SetupHealthScreen
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
 
 @Composable
 fun LifeOsAppShell(
+    userPreferences: UserPreferences,
+    biometricCapability: BiometricCapability,
+    onSelectDayCutoffHour: (Int) -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit,
+    onToggleAmoledDark: (Boolean) -> Unit,
     onLockNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -125,22 +140,26 @@ fun LifeOsAppShell(
             }
             composable(TopLevelTab.MORE.route) {
                 MoreTabScreen(
+                    preferences = userPreferences,
+                    onSelectDayCutoffHour = onSelectDayCutoffHour,
+                    onSelectThemeMode = onSelectThemeMode,
+                    onToggleAmoledDark = onToggleAmoledDark,
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
                     onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) },
                     onLockNow = onLockNow
                 )
             }
             composable(NestedRoutes.SETUP_HEALTH) {
-                NestedPlaceholderScreen(
-                    title = "Setup Health Check",
-                    description = "Permission and battery checks will be wired in Slice 5.",
+                SetupHealthScreen(
+                    biometricCapability = biometricCapability,
                     onBack = { navController.popBackStack() }
                 )
             }
             composable(NestedRoutes.DIAGNOSTICS) {
-                NestedPlaceholderScreen(
-                    title = "Diagnostics",
-                    description = "Database row counts, schema version, and worker status will be wired in Slice 5.",
+                val diagnosticsViewModel: DiagnosticsViewModel = hiltViewModel()
+                val diagnosticsState by diagnosticsViewModel.uiState.collectAsStateWithLifecycle()
+                DiagnosticsScreen(
+                    uiState = diagnosticsState,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -201,13 +220,19 @@ private fun TabPlaceholderScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MoreTabScreen(
+    preferences: UserPreferences,
+    onSelectDayCutoffHour: (Int) -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit,
+    onToggleAmoledDark: (Boolean) -> Unit,
     onOpenSetupHealth: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onLockNow: () -> Unit
 ) {
+    val cutoffPresets = listOf(0, 1, 2, 3, 4, 5, 6)
+
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = {
@@ -228,12 +253,128 @@ private fun MoreTabScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
         ) {
+            item(key = "section_preferences") {
+                Text(
+                    text = "PREFERENCES",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp, start = 4.dp)
+                )
+            }
+
+            item(key = "pref_day_cutoff") {
+                Surface(
+                    shape = LifeOsGroupedShapes.VerticalTop,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                            vertical = LifeOsDimens.ListTileVerticalPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Day Cutoff Hour (${preferences.formattedCutoffHour})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Events and tasks before this hour belong to the previous logical day.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            cutoffPresets.forEach { hour ->
+                                FilterChip(
+                                    selected = preferences.dayCutoffHour == hour,
+                                    onClick = { onSelectDayCutoffHour(hour) },
+                                    label = { Text(UserPreferences.formatCutoffHour(hour)) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "pref_theme_mode") {
+                Surface(
+                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(
+                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                            vertical = LifeOsDimens.ListTileVerticalPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Theme",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemeMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = preferences.themeMode == mode,
+                                    onClick = { onSelectThemeMode(mode) },
+                                    label = { Text(mode.label) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "pref_amoled") {
+                Surface(
+                    shape = LifeOsGroupedShapes.VerticalBottom,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
+                            vertical = LifeOsDimens.ListTileVerticalPadding
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "AMOLED Pure Black",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Use #000000 surface in Dark theme",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.amoledDark,
+                            onCheckedChange = onToggleAmoledDark
+                        )
+                    }
+                }
+            }
+
             item(key = "section_system") {
                 Text(
                     text = "SYSTEM & PRIVACY",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp, start = 4.dp)
+                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp, start = 4.dp)
                 )
             }
             item(key = "tile_setup_health") {
@@ -315,55 +456,6 @@ private fun GroupedActionTile(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NestedPlaceholderScreen(
-    title: String,
-    description: String,
-    onBack: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = LifeOsDimens.ScreenHorizontalPadding, vertical = 8.dp)
-        ) {
-            Surface(
-                shape = LifeOsGroupedShapes.SingleItem,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding)
-                )
-            }
         }
     }
 }

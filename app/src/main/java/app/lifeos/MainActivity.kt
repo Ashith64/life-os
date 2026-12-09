@@ -6,14 +6,17 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.lifeos.core.prefs.ThemeMode
 import app.lifeos.security.BiometricAuthHelper
 import app.lifeos.ui.lock.LockScreen
 import app.lifeos.ui.lock.LockViewModel
 import app.lifeos.ui.navigation.LifeOsAppShell
+import app.lifeos.ui.settings.MoreViewModel
 import app.lifeos.ui.theme.LifeOsTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -21,6 +24,7 @@ import dagger.hilt.android.AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
     private val lockViewModel: LockViewModel by viewModels()
+    private val moreViewModel: MoreViewModel by viewModels()
     private var isPromptShowing: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,6 +36,13 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val lockUiState by lockViewModel.uiState.collectAsStateWithLifecycle()
+            val userPreferences by moreViewModel.preferences.collectAsStateWithLifecycle()
+
+            val darkTheme = when (userPreferences.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
 
             LaunchedEffect(
                 lockUiState.isLocked,
@@ -48,7 +59,10 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            LifeOsTheme {
+            LifeOsTheme(
+                darkTheme = darkTheme,
+                amoledDark = userPreferences.amoledDark
+            ) {
                 if (lockUiState.isLocked) {
                     LockScreen(
                         uiState = lockUiState,
@@ -56,6 +70,11 @@ class MainActivity : FragmentActivity() {
                     )
                 } else {
                     LifeOsAppShell(
+                        userPreferences = userPreferences,
+                        biometricCapability = lockUiState.capability,
+                        onSelectDayCutoffHour = moreViewModel::setDayCutoffHour,
+                        onSelectThemeMode = moreViewModel::setThemeMode,
+                        onToggleAmoledDark = moreViewModel::setAmoledDark,
                         onLockNow = lockViewModel::onManualLock
                     )
                 }
