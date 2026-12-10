@@ -4,41 +4,93 @@ import java.util.Locale
 
 data class BrowserConfig(
     val packageName: String,
-    val urlBarViewId: String,
+    val urlBarViewIds: List<String>,
     val incognitoIndicatorViewIds: List<String> = emptyList(),
     val incognitoHints: List<String> = WebUrlParser.DEFAULT_INCOGNITO_HINTS
-)
+) {
+    val urlBarViewId: String
+        get() = urlBarViewIds.first()
+}
 
 object WebBrowserConfig {
     const val PACKAGE_CHROME = "com.android.chrome"
+    const val PACKAGE_CHROME_BETA = "com.chrome.beta"
+    const val PACKAGE_CHROME_DEV = "com.chrome.dev"
     const val PACKAGE_SAMSUNG_INTERNET = "com.sec.android.app.sbrowser"
+    const val PACKAGE_SAMSUNG_INTERNET_BETA = "com.sec.android.app.sbrowser.beta"
+    const val PACKAGE_BRAVE = "com.brave.browser"
+    const val PACKAGE_EDGE = "com.microsoft.emmx"
+    const val PACKAGE_FIREFOX = "org.mozilla.firefox"
+    const val PACKAGE_DUCKDUCKGO = "com.duckduckgo.mobile.android"
+    const val PACKAGE_OPERA = "com.opera.browser"
+    const val PACKAGE_VIVALDI = "com.vivaldi.browser"
+
+    private fun chromiumConfig(packageName: String): BrowserConfig = BrowserConfig(
+        packageName = packageName,
+        urlBarViewIds = listOf(
+            "$packageName:id/url_bar",
+            "$packageName:id/omnibox_text_input",
+            "$packageName:id/location_bar_edit_text"
+        ),
+        incognitoIndicatorViewIds = listOf(
+            "$packageName:id/incognito_badge",
+            "$packageName:id/incognito_icon"
+        ),
+        incognitoHints = listOf(
+            "incognito",
+            "you've gone incognito",
+            "new incognito tab",
+            "inprivate"
+        )
+    )
+
+    private fun samsungInternetConfig(packageName: String): BrowserConfig = BrowserConfig(
+        packageName = packageName,
+        urlBarViewIds = listOf(
+            "$packageName:id/location_bar_edit_text",
+            "$packageName:id/url_bar",
+            "$packageName:id/location_bar_url_text"
+        ),
+        incognitoIndicatorViewIds = listOf(
+            "$packageName:id/secret_mode_icon",
+            "$packageName:id/secret_mode_badge"
+        ),
+        incognitoHints = listOf(
+            "secret mode",
+            "incognito",
+            "private browsing"
+        )
+    )
 
     val browsersByPackage: Map<String, BrowserConfig> = mapOf(
-        PACKAGE_CHROME to BrowserConfig(
-            packageName = PACKAGE_CHROME,
-            urlBarViewId = "com.android.chrome:id/url_bar",
-            incognitoIndicatorViewIds = listOf(
-                "com.android.chrome:id/incognito_badge",
-                "com.android.chrome:id/incognito_icon"
+        PACKAGE_CHROME to chromiumConfig(PACKAGE_CHROME),
+        PACKAGE_CHROME_BETA to chromiumConfig(PACKAGE_CHROME_BETA),
+        PACKAGE_CHROME_DEV to chromiumConfig(PACKAGE_CHROME_DEV),
+        PACKAGE_SAMSUNG_INTERNET to samsungInternetConfig(PACKAGE_SAMSUNG_INTERNET),
+        PACKAGE_SAMSUNG_INTERNET_BETA to samsungInternetConfig(PACKAGE_SAMSUNG_INTERNET_BETA),
+        PACKAGE_BRAVE to chromiumConfig(PACKAGE_BRAVE),
+        PACKAGE_EDGE to chromiumConfig(PACKAGE_EDGE),
+        PACKAGE_OPERA to chromiumConfig(PACKAGE_OPERA),
+        PACKAGE_VIVALDI to chromiumConfig(PACKAGE_VIVALDI),
+        PACKAGE_FIREFOX to BrowserConfig(
+            packageName = PACKAGE_FIREFOX,
+            urlBarViewIds = listOf(
+                "$PACKAGE_FIREFOX:id/url_bar_title",
+                "$PACKAGE_FIREFOX:id/mozac_browser_toolbar_url_view",
+                "$PACKAGE_FIREFOX:id/url_bar"
             ),
-            incognitoHints = listOf(
-                "incognito",
-                "you've gone incognito",
-                "new incognito tab"
-            )
+            incognitoIndicatorViewIds = listOf(
+                "$PACKAGE_FIREFOX:id/private_browsing_button"
+            ),
+            incognitoHints = listOf("private browsing", "private tab", "incognito")
         ),
-        PACKAGE_SAMSUNG_INTERNET to BrowserConfig(
-            packageName = PACKAGE_SAMSUNG_INTERNET,
-            urlBarViewId = "com.sec.android.app.sbrowser:id/location_bar_edit_text",
-            incognitoIndicatorViewIds = listOf(
-                "com.sec.android.app.sbrowser:id/secret_mode_icon",
-                "com.sec.android.app.sbrowser:id/secret_mode_badge"
+        PACKAGE_DUCKDUCKGO to BrowserConfig(
+            packageName = PACKAGE_DUCKDUCKGO,
+            urlBarViewIds = listOf(
+                "$PACKAGE_DUCKDUCKGO:id/omnibarTextInput",
+                "$PACKAGE_DUCKDUCKGO:id/url_bar"
             ),
-            incognitoHints = listOf(
-                "secret mode",
-                "incognito",
-                "private browsing"
-            )
+            incognitoHints = WebUrlParser.DEFAULT_INCOGNITO_HINTS
         )
     )
 

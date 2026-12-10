@@ -45,7 +45,7 @@ object SleepEngine {
     const val SLEEP_API_MIN_OVERLAP_RATIO = 0.70
 
     private const val RETURN_TO_SLEEP_MULTIPLIER = 4L
-    private const val BRIEF_UNLOCK_PULSE_MS = 60_000L
+    private const val BRIEF_UNLOCK_PULSE_MS = 5 * 60_000L
     private const val POWER_OFF_VETO_RATIO = 0.50
     private const val BLEND_GAP_WEIGHT = 0.60
     private const val BLEND_API_WEIGHT = 0.40
@@ -172,7 +172,18 @@ object SleepEngine {
         }
 
         val primaryGap = nightCandidates.maxWithOrNull(
-            compareBy<MergedGap>({ it.durationMs }, { -it.startTs })
+            compareBy<MergedGap>(
+                { gap ->
+                    scorePrimaryCandidate(
+                        gap = gap,
+                        sleepApiClassifies = input.sleepApiClassifies,
+                        nextAlarmTs = input.nextAlarmTs,
+                        overnightCharging = input.overnightCharging
+                    )
+                },
+                { it.durationMs },
+                { -it.startTs }
+            )
         )
 
         // Check if power-off covers the primary candidate or >= 50% of the night window.
@@ -245,6 +256,28 @@ object SleepEngine {
             naps = naps,
             vetoedByPowerOff = false
         )
+    }
+
+    private fun scorePrimaryCandidate(
+        gap: MergedGap,
+        sleepApiClassifies: List<SleepApiClassifyInput>,
+        nextAlarmTs: Long?,
+        overnightCharging: Boolean
+    ): Long {
+        var score = gap.durationMs
+        val inGap = sleepApiClassifies.filter { it.tsUtc in gap.startTs..gap.endTs }
+        if (inGap.isNotEmpty()) {
+            val restfulRatio = inGap.count { it.confidence >= 70 && it.motion <= 2 && it.light <= 2 }
+                .toDouble() / inGap.size.toDouble()
+            score += (restfulRatio * 90 * 60_000L).toLong()
+        }
+        if (nextAlarmTs != null && nextAlarmTs in (gap.endTs - 90 * 60_000L)..(gap.endTs + 60 * 60_000L)) {
+            score += 60 * 60_000L
+        }
+        if (overnightCharging) {
+            score += 20 * 60_000L
+        }
+        return score
     }
 
     private fun buildPrimaryNightResult(

@@ -3,4 +3,7 @@
     <cache-path
         name="media_cache"
         path="media_cache/" />
+    <cache-path
+        name="media_tmp"
+        path="media_tmp/" />
 </paths>

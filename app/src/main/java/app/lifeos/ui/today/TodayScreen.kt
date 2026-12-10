@@ -1,5 +1,8 @@
 package app.lifeos.ui.today
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -77,6 +80,8 @@ fun TodayScreen(
     onOpenWeeklyTrends: () -> Unit = {},
     onOpenDriveBackup: () -> Unit = {},
     onOpenWebsites: () -> Unit = {},
+    onOpenSleep: () -> Unit = {},
+    onOpenScreenTime: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var extraTaskInput by rememberSaveable { mutableStateOf("") }
@@ -135,7 +140,10 @@ fun TodayScreen(
                     Surface(
                         shape = LifeOsGroupedShapes.GridTopLeft,
                         color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                            .clickable(onClick = onOpenSleep)
                     ) {
                         Column(
                             modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
@@ -161,7 +169,10 @@ fun TodayScreen(
                     Surface(
                         shape = LifeOsGroupedShapes.GridTopRight,
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                            .clickable(onClick = onOpenScreenTime)
                     ) {
                         Column(
                             modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),

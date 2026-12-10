@@ -345,4 +345,56 @@ class UsageCollectorEngineTest {
         assertEquals(UsageEventType.KEYGUARD_SHOWN.name, output.screenEvents[0].type)
         assertEquals(UsageEventType.KEYGUARD_HIDDEN.name, output.screenEvents[1].type)
     }
+
+    @Test
+    fun excludedLauncherClosesPreviousSession_andCheckpointFlushesWithoutDoubleCounting() {
+        val t1 = Instant.parse("2026-12-09T12:00:00Z").toEpochMilli()
+        val tLauncher = Instant.parse("2026-12-09T12:05:00Z").toEpochMilli()
+        val tYoutube = Instant.parse("2026-12-09T12:06:00Z").toEpochMilli()
+        val tCheckpoint = Instant.parse("2026-12-09T12:10:00Z").toEpochMilli()
+        val tPause = Instant.parse("2026-12-09T12:13:00Z").toEpochMilli()
+
+        val firstRun = UsageCollectorEngine.process(
+            rawEvents = listOf(
+                RawUsageEvent(t1, UsageEventType.ACTIVITY_RESUMED, "com.example.chat"),
+                RawUsageEvent(tLauncher, UsageEventType.ACTIVITY_RESUMED, "com.sec.android.app.launcher"),
+                RawUsageEvent(tYoutube, UsageEventType.ACTIVITY_RESUMED, "com.google.android.youtube")
+            ),
+            previousState = OpenSessionState(),
+            tzOffsetMinProvider = istOffsetMin,
+            cutoffHour = 0,
+            appVersion = appVersion,
+            excludedPackages = setOf("com.sec.android.app.launcher"),
+            checkpointTs = tCheckpoint
+        )
+
+        assertEquals(2, firstRun.appSessionEvents.size)
+        val chat = json.decodeFromJsonElement<AppSessionPayload>(firstRun.appSessionEvents[0].payload)
+        assertEquals("com.example.chat", chat.packageName)
+        assertEquals(5 * 60_000L, chat.durationMs)
+
+        val ytPart1 = json.decodeFromJsonElement<AppSessionPayload>(firstRun.appSessionEvents[1].payload)
+        assertEquals("com.google.android.youtube", ytPart1.packageName)
+        assertEquals(4 * 60_000L, ytPart1.durationMs)
+        assertEquals(UsageCollectorEngine.CLOSE_REASON_CHECKPOINT, ytPart1.closeReason)
+        assertEquals("com.google.android.youtube", firstRun.nextState.openAppPackage)
+        assertEquals(tCheckpoint, firstRun.nextState.openAppStartTs)
+
+        val secondRun = UsageCollectorEngine.process(
+            rawEvents = listOf(
+                RawUsageEvent(tPause, UsageEventType.ACTIVITY_PAUSED, "com.google.android.youtube")
+            ),
+            previousState = firstRun.nextState,
+            tzOffsetMinProvider = istOffsetMin,
+            cutoffHour = 0,
+            appVersion = appVersion,
+            excludedPackages = setOf("com.sec.android.app.launcher"),
+            checkpointTs = tPause + 60_000L
+        )
+
+        assertEquals(1, secondRun.appSessionEvents.size)
+        val ytPart2 = json.decodeFromJsonElement<AppSessionPayload>(secondRun.appSessionEvents[0].payload)
+        assertEquals(3 * 60_000L, ytPart2.durationMs)
+        assertNull(secondRun.nextState.openAppPackage)
+    }
 }

@@ -10,9 +10,9 @@ class DayCutoffTest {
     private val istOffsetMin = 330
 
     @Test
-    fun beforeDefaultCutoff0400_mapsToPreviousLogicalDate() {
-        // 2026-12-09 03:59:59 IST == 2026-12-08T22:29:59Z
-        val ts = Instant.parse("2026-12-08T22:29:59Z").toEpochMilli()
+    fun defaultCutoffIsMidnight_before0000_mapsToPreviousDate() {
+        // 2026-12-08 23:59:59 IST == 2026-12-08T18:29:59Z
+        val ts = Instant.parse("2026-12-08T18:29:59Z").toEpochMilli()
 
         val localDate = DayCutoff.deriveLocalDate(ts, istOffsetMin)
 
@@ -20,9 +20,9 @@ class DayCutoffTest {
     }
 
     @Test
-    fun atDefaultCutoff0400_mapsToCurrentLogicalDate() {
-        // 2026-12-09 04:00:00 IST == 2026-12-08T22:30:00Z
-        val ts = Instant.parse("2026-12-08T22:30:00Z").toEpochMilli()
+    fun defaultCutoffIsMidnight_at0000_mapsToCurrentDate() {
+        // 2026-12-09 00:00:00 IST == 2026-12-08T18:30:00Z
+        val ts = Instant.parse("2026-12-08T18:30:00Z").toEpochMilli()
 
         val localDate = DayCutoff.deriveLocalDate(ts, istOffsetMin)
 

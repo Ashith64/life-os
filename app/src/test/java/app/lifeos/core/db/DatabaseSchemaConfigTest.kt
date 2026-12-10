@@ -8,14 +8,14 @@ import java.io.File
 class DatabaseSchemaConfigTest {
 
     @Test
-    fun databaseConstants_matchV1Contract() {
+    fun databaseConstants_matchV2Contract() {
         assertEquals("life_os.db", LifeOsDatabase.DATABASE_NAME)
-        assertEquals(1, LifeOsDatabase.SCHEMA_VERSION)
+        assertEquals(2, LifeOsDatabase.SCHEMA_VERSION)
     }
 
     @Test
-    fun exportedV1SchemaJson_existsAndContainsAllTenTables() {
-        val schemaFile = File("schemas/app.lifeos.core.db.LifeOsDatabase/1.json")
+    fun exportedV2SchemaJson_existsAndContainsAllElevenTables() {
+        val schemaFile = File("schemas/app.lifeos.core.db.LifeOsDatabase/2.json")
         assertTrue(
             "Expected Room exported schema at ${schemaFile.absolutePath}",
             schemaFile.exists()
@@ -32,7 +32,8 @@ class DatabaseSchemaConfigTest {
             "sleep_nights",
             "daily_rollups",
             "sync_state",
-            "pending_drive_deletes"
+            "pending_drive_deletes",
+            "app_metadata"
         )
 
         expectedTables.forEach { tableName ->

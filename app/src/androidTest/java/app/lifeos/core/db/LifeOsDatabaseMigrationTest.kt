@@ -24,6 +24,19 @@ class LifeOsDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrate1To2_createsAppMetadataTable() {
+        helper.createDatabase(TEST_DB, 1).close()
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            2,
+            true,
+            app.lifeos.core.di.DatabaseModule.MIGRATION_1_2
+        ).use { db ->
+            assertTrue(db.isOpen)
+        }
+    }
+
     private companion object {
         const val TEST_DB = "life_os_migration_test.db"
     }

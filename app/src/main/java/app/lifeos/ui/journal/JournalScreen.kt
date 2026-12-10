@@ -1,9 +1,15 @@
 package app.lifeos.ui.journal
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,9 +33,14 @@ import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,10 +56,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +97,89 @@ fun JournalScreen(
 ) {
     val context = LocalContext.current
     var pendingDeleteAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var isRecordingAudio by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
+    var activeRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var activeRecordingFile by remember { mutableStateOf<File?>(null) }
+    var playingAttachmentId by remember { mutableStateOf<Long?>(null) }
+    var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    fun stopAndReleaseRecorder(save: Boolean) {
+        val recorder = activeRecorder
+        val audioFile = activeRecordingFile
+        activeRecorder = null
+        activeRecordingFile = null
+        isRecordingAudio = false
+        recordingSeconds = 0
+        runCatching {
+            recorder?.stop()
+        }
+        runCatching {
+            recorder?.release()
+        }
+        if (save && audioFile != null && audioFile.exists() && audioFile.length() > 0L) {
+            onFilePicked(Uri.fromFile(audioFile), audioFile.name, "audio/mp4")
+        } else {
+            runCatching { audioFile?.delete() }
+        }
+    }
+
+    fun startAudioRecording() {
+        val tmpDir = File(context.cacheDir, "media_tmp").apply { mkdirs() }
+        val outFile = File(tmpDir, "voice_${System.currentTimeMillis()}.m4a")
+        val recorder = MediaRecorder(context).apply {
+            setAudioSource(MediaRecorder.AudioSource.MIC)
+            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            setAudioEncodingBitRate(96_000)
+            setAudioSamplingRate(44_100)
+            setOutputFile(outFile.absolutePath)
+        }
+        runCatching {
+            recorder.prepare()
+            recorder.start()
+            activeRecorder = recorder
+            activeRecordingFile = outFile
+            recordingSeconds = 0
+            isRecordingAudio = true
+        }.onFailure {
+            runCatching { recorder.release() }
+            runCatching { outFile.delete() }
+        }
+    }
+
+    LaunchedEffect(isRecordingAudio) {
+        while (isRecordingAudio) {
+            delay(1_000L)
+            recordingSeconds += 1
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { activeRecorder?.release() }
+            runCatching { activePlayer?.release() }
+        }
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && uri != null) {
+            onMediaPicked(uri, "image/jpeg")
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && !isRecordingAudio) {
+            startAudioRecording()
+        }
+    }
 
     val visualMediaLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -349,40 +449,117 @@ fun JournalScreen(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                visualMediaLauncher.launch(
-                                    PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
-                                    )
-                                )
-                            },
-                            enabled = uiState.selectedDate.isNotEmpty(),
-                            modifier = Modifier.weight(1f)
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhotoLibrary,
-                                contentDescription = null,
-                                modifier = Modifier.padding(end = 6.dp)
-                            )
-                            Text("Photo / Video")
+                            OutlinedButton(
+                                onClick = {
+                                    val tmpDir = File(context.cacheDir, "media_tmp").apply { mkdirs() }
+                                    val photoFile = File(tmpDir, "cam_${System.currentTimeMillis()}.jpg")
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        photoFile
+                                    )
+                                    pendingCameraUri = uri
+                                    takePictureLauncher.launch(uri)
+                                },
+                                enabled = uiState.selectedDate.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CameraAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                                Text("Camera")
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    visualMediaLauncher.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                        )
+                                    )
+                                },
+                                enabled = uiState.selectedDate.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                    contentDescription = null,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                                Text("Gallery")
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (isRecordingAudio) {
+                                        stopAndReleaseRecorder(save = true)
+                                    } else {
+                                        val granted = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.RECORD_AUDIO
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (granted) {
+                                            startAudioRecording()
+                                        } else {
+                                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    }
+                                },
+                                enabled = uiState.selectedDate.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = if (isRecordingAudio) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                    contentDescription = null,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                                Text(if (isRecordingAudio) "Stop Audio" else "Audio")
+                            }
+
+                            OutlinedButton(
+                                onClick = { documentLauncher.launch(arrayOf("*/*")) },
+                                enabled = uiState.selectedDate.isNotEmpty()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AttachFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                                Text("File")
+                            }
                         }
 
-                        OutlinedButton(
-                            onClick = { documentLauncher.launch(arrayOf("*/*")) },
-                            enabled = uiState.selectedDate.isNotEmpty(),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AttachFile,
-                                contentDescription = null,
-                                modifier = Modifier.padding(end = 6.dp)
-                            )
-                            Text("File")
+                        if (isRecordingAudio) {
+                            val mins = recordingSeconds / 60
+                            val secs = recordingSeconds % 60
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "Recording voice note • %02d:%02d", mins, secs),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { stopAndReleaseRecorder(save = false) }) {
+                                        Text("Cancel")
+                                    }
+                                    Button(onClick = { stopAndReleaseRecorder(save = true) }) {
+                                        Text("Save")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -402,12 +579,36 @@ fun JournalScreen(
                     previewFile = uiState.previewFiles[attachment.id],
                     shape = shape,
                     onClick = {
-                        onOpenAttachment(attachment) { uri, mime ->
-                            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, mime)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val preview = uiState.previewFiles[attachment.id]
+                        if (attachment.mime.startsWith("audio/") && preview != null && preview.exists()) {
+                            if (playingAttachmentId == attachment.id) {
+                                runCatching { activePlayer?.stop() }
+                                runCatching { activePlayer?.release() }
+                                activePlayer = null
+                                playingAttachmentId = null
+                            } else {
+                                runCatching { activePlayer?.release() }
+                                val player = MediaPlayer().apply {
+                                    setDataSource(preview.absolutePath)
+                                    prepare()
+                                    setOnCompletionListener {
+                                        playingAttachmentId = null
+                                        runCatching { release() }
+                                        activePlayer = null
+                                    }
+                                    start()
+                                }
+                                activePlayer = player
+                                playingAttachmentId = attachment.id
                             }
-                            runCatching { context.startActivity(viewIntent) }
+                        } else {
+                            onOpenAttachment(attachment) { uri, mime ->
+                                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, mime)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                runCatching { context.startActivity(viewIntent) }
+                            }
                         }
                     },
                     onDeleteClick = { pendingDeleteAttachment = attachment }

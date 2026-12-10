@@ -2,6 +2,7 @@ package app.lifeos.core.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import app.lifeos.core.db.dao.AppMetadataDao
 import app.lifeos.core.db.dao.DailyRollupDao
 import app.lifeos.core.db.dao.DiagnosticsDao
 import app.lifeos.core.db.dao.EventDao
@@ -9,6 +10,7 @@ import app.lifeos.core.db.dao.JournalDao
 import app.lifeos.core.db.dao.SleepNightDao
 import app.lifeos.core.db.dao.SyncDao
 import app.lifeos.core.db.dao.TaskDao
+import app.lifeos.core.db.entity.AppMetadataEntity
 import app.lifeos.core.db.entity.AttachmentEntity
 import app.lifeos.core.db.entity.DailyRollupEntity
 import app.lifeos.core.db.entity.EventEntity
@@ -31,7 +33,8 @@ import app.lifeos.core.db.entity.TaskTemplateEntity
         SleepNightEntity::class,
         DailyRollupEntity::class,
         SyncStateEntity::class,
-        PendingDriveDeleteEntity::class
+        PendingDriveDeleteEntity::class,
+        AppMetadataEntity::class
     ],
     version = LifeOsDatabase.SCHEMA_VERSION,
     exportSchema = true
@@ -52,8 +55,10 @@ abstract class LifeOsDatabase : RoomDatabase() {
 
     abstract fun syncDao(): SyncDao
 
+    abstract fun appMetadataDao(): AppMetadataDao
+
     companion object {
         const val DATABASE_NAME = "life_os.db"
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
     }
 }

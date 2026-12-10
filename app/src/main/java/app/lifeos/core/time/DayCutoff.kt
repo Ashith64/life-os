@@ -6,7 +6,7 @@ import java.time.format.DateTimeFormatter
 
 object DayCutoff {
 
-    const val DEFAULT_CUTOFF_HOUR = 4
+    const val DEFAULT_CUTOFF_HOUR = 0
 
     /**
      * Derives the logical `local_date` (`yyyy-MM-dd`) for a UTC timestamp and timezone offset,

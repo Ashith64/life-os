@@ -74,7 +74,9 @@ data class SleepEngineInput(
     val sleepApiSegments: List<SleepApiSegmentInput> = emptyList(),
     val sleepApiClassifies: List<SleepApiClassifyInput> = emptyList(),
     val calibrationOffsets: SleepCalibrationOffsets = SleepCalibrationOffsets(),
-    val zoneId: String = "UTC"
+    val zoneId: String = "UTC",
+    val nextAlarmTs: Long? = null,
+    val overnightCharging: Boolean = false
 )
 
 /**

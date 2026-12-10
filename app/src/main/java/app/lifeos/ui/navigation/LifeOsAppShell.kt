@@ -1,5 +1,11 @@
 package app.lifeos.ui.navigation
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -175,6 +181,21 @@ fun LifeOsAppShell(
         NavHost(
             navController = navController,
             startDestination = TopLevelTab.TODAY.route,
+            enterTransition = {
+                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) { it / 12 }
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) { -it / 12 }
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
+                    slideOutHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { it / 12 }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -194,7 +215,21 @@ fun LifeOsAppShell(
                     onSubmitCheckIn = todayViewModel::submitCheckIn,
                     onOpenWeeklyTrends = { navController.navigate(NestedRoutes.WEEKLY_TRENDS) },
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
-                    onOpenWebsites = { navController.navigate(NestedRoutes.WEBSITES) }
+                    onOpenWebsites = { navController.navigate(NestedRoutes.WEBSITES) },
+                    onOpenSleep = {
+                        navController.navigate(TopLevelTab.SLEEP.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onOpenScreenTime = {
+                        navController.navigate(TopLevelTab.SCREEN.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
                 )
             }
             composable(TopLevelTab.SLEEP.route) {
@@ -543,48 +578,9 @@ private fun MoreTabScreen(
                 )
             }
 
-            item(key = "pref_day_cutoff") {
-                Surface(
-                    shape = LifeOsGroupedShapes.VerticalTop,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
-                            vertical = LifeOsDimens.ListTileVerticalPadding
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Day Cutoff Hour (${preferences.formattedCutoffHour})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Events and tasks before this hour belong to the previous logical day.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            cutoffPresets.forEach { hour ->
-                                FilterChip(
-                                    selected = preferences.dayCutoffHour == hour,
-                                    onClick = { onSelectDayCutoffHour(hour) },
-                                    label = { Text(UserPreferences.formatCutoffHour(hour)) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             item(key = "pref_sleep_prompts") {
                 Surface(
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    shape = LifeOsGroupedShapes.VerticalTop,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {

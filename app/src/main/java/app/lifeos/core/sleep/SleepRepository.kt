@@ -1,6 +1,10 @@
 package app.lifeos.core.sleep
 
+import android.app.AlarmManager
+import android.content.Context
+import android.os.BatteryManager
 import androidx.room.withTransaction
+import app.lifeos.collectors.health.HealthConnectReader
 import app.lifeos.collectors.sleep.SleepClassifyPayload
 import app.lifeos.collectors.sleep.SleepIngestionWorker
 import app.lifeos.collectors.sleep.SleepSegmentPayload
@@ -16,6 +20,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 import java.time.Instant
@@ -26,23 +31,26 @@ import javax.inject.Singleton
 
 object SleepRefinementPolicy {
     const val SOURCE_AUTO = "auto"
+    const val SOURCE_HEALTH_CONNECT = "health_connect"
     const val SOURCE_EDITED = "edited"
 
     /**
-     * A late Sleep API segment or re-estimation may silently refine a night only if no row
-     * exists yet or the existing row is an unverified automatic estimate. Confirmed or edited
+     * A late Health Connect / Sleep API segment or re-estimation may silently refine a night only if
+     * no row exists yet or the existing row is an unverified automatic estimate. Confirmed or edited
      * nights are never overwritten.
      */
     fun canRefineNight(existing: SleepNightEntity?): Boolean =
-        existing == null || (!existing.verified && existing.source == SOURCE_AUTO)
+        existing == null || (!existing.verified && existing.source != SOURCE_EDITED)
 }
 
 @Singleton
 class SleepRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val database: LifeOsDatabase,
     private val eventDao: EventDao,
     private val sleepNightDao: SleepNightDao,
-    private val dailyRollupRepository: DailyRollupRepository
+    private val dailyRollupRepository: DailyRollupRepository,
+    private val healthConnectReader: HealthConnectReader
 ) {
     private val json: Json = EventEnvelope.DefaultJson
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -75,6 +83,36 @@ class SleepRepository @Inject constructor(
         val existingPrimary = sleepNightDao.getPrimaryNightForDate(nightDate)
         if (onlyIfUnverifiedAuto && !SleepRefinementPolicy.canRefineNight(existingPrimary)) {
             return@withContext existingPrimary
+        }
+
+        val (windowStart, windowEnd) = SleepEngine.deriveNightWindow(nightDate, zoneId.id)
+        val hcSessions = healthConnectReader.readSleepSessions(windowStart, windowEnd)
+            .filter { (it.endTs - it.startTs) >= SleepEngine.MIN_PRIMARY_NIGHT_MS }
+        val longestHc = hcSessions.maxByOrNull { it.endTs - it.startTs }
+        if (longestHc != null) {
+            val savedHc = database.withTransaction {
+                val currentPrimary = sleepNightDao.getPrimaryNightForDate(nightDate)
+                if (!SleepRefinementPolicy.canRefineNight(currentPrimary)) {
+                    return@withTransaction currentPrimary
+                }
+                sleepNightDao.deleteAutoNightsForDate(nightDate)
+                val entity = SleepNightEntity(
+                    id = currentPrimary?.id ?: 0L,
+                    nightDate = nightDate,
+                    bedTs = longestHc.startTs,
+                    wakeTs = longestHc.endTs,
+                    source = SleepRefinementPolicy.SOURCE_HEALTH_CONNECT,
+                    confidence = 0.98f,
+                    verified = false,
+                    awakenings = 0,
+                    nap = false,
+                    engineVersion = SleepEngine.ENGINE_VERSION
+                )
+                val id = sleepNightDao.upsert(entity)
+                entity.copy(id = id)
+            }
+            dailyRollupRepository.rebuildDay(nightDate, regenerateMirror = true)
+            return@withContext savedHc
         }
 
         val calibrationOffsets = computeLearnedCalibrationOffsets(zoneId)
@@ -293,6 +331,18 @@ class SleepRepository @Inject constructor(
             .getOffset(Instant.ofEpochMilli(windowStart))
             .totalSeconds / 60
 
+        val nextAlarmTs = runCatching {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            alarmManager?.nextAlarmClock?.triggerTime?.takeIf {
+                it in windowStart..(windowEnd + EVENT_QUERY_PADDING_MS)
+            }
+        }.getOrNull()
+
+        val overnightCharging = runCatching {
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            bm?.isCharging == true
+        }.getOrDefault(false)
+
         return SleepEngineInput(
             nightDate = nightDate,
             windowStartTs = windowStart,
@@ -303,7 +353,9 @@ class SleepRepository @Inject constructor(
             sleepApiSegments = sleepApiSegments,
             sleepApiClassifies = sleepApiClassifies,
             calibrationOffsets = calibrationOffsets,
-            zoneId = zoneName
+            zoneId = zoneName,
+            nextAlarmTs = nextAlarmTs,
+            overnightCharging = overnightCharging
         )
     }
 

@@ -61,6 +61,12 @@ object UsageCollectorEngine {
     const val SOURCE_USAGE_STATS = "usage_stats"
     const val TYPE_APP_SESSION = "APP_SESSION"
     const val CLOSE_REASON_SWITCHED_APP = "SWITCHED_APP"
+    const val CLOSE_REASON_CHECKPOINT = "CHECKPOINT"
+
+    val DEFAULT_EXCLUDED_PACKAGES: Set<String> = setOf(
+        "com.android.systemui",
+        "com.samsung.android.app.aodservice"
+    )
 
     private val json: Json = EventEnvelope.DefaultJson
 
@@ -76,7 +82,9 @@ object UsageCollectorEngine {
         previousState: OpenSessionState,
         tzOffsetMinProvider: (Long) -> Int,
         cutoffHour: Int = DayCutoff.DEFAULT_CUTOFF_HOUR,
-        appVersion: String
+        appVersion: String,
+        excludedPackages: Set<String> = emptySet(),
+        checkpointTs: Long? = null
     ): UsageCollectionOutput {
         val deduplicated = rawEvents
             .asSequence()
@@ -246,13 +254,29 @@ object UsageCollectorEngine {
                     isScreenInteractive = false
                 }
 
-                UsageEventType.KEYGUARD_SHOWN,
+                UsageEventType.KEYGUARD_SHOWN -> {
+                    emitScreenEvent(event)
+                    closeOpenSession(
+                        endTs = event.tsUtc,
+                        closeReason = UsageEventType.KEYGUARD_SHOWN.name
+                    )
+                }
+
                 UsageEventType.KEYGUARD_HIDDEN -> {
                     emitScreenEvent(event)
                 }
 
                 UsageEventType.ACTIVITY_RESUMED -> {
                     if (isPoweredOff || event.packageName.isBlank()) continue
+                    if (event.packageName in excludedPackages) {
+                        if (openAppPackage != null && openAppStartTs != null) {
+                            closeOpenSession(
+                                endTs = event.tsUtc,
+                                closeReason = CLOSE_REASON_SWITCHED_APP
+                            )
+                        }
+                        continue
+                    }
                     if (openAppPackage == event.packageName && openAppStartTs != null) {
                         event.className?.let { activeAppClasses.add(it) }
                         continue
@@ -290,6 +314,27 @@ object UsageCollectorEngine {
                         }
                     }
                 }
+            }
+        }
+
+        val activePkg = openAppPackage
+        val activeStart = openAppStartTs
+        if (checkpointTs != null &&
+            activePkg != null &&
+            activeStart != null &&
+            activePkg !in excludedPackages &&
+            !isPoweredOff &&
+            checkpointTs > activeStart
+        ) {
+            emitAppSessionSegments(
+                packageName = activePkg,
+                sessionStartTs = activeStart,
+                sessionEndTs = checkpointTs,
+                closeReason = CLOSE_REASON_CHECKPOINT
+            )
+            openAppStartTs = checkpointTs
+            if (checkpointTs > lastProcessedTs) {
+                lastProcessedTs = checkpointTs
             }
         }
 

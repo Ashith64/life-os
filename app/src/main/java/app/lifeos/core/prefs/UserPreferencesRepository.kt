@@ -111,14 +111,13 @@ class UserPreferencesRepository @Inject constructor(
 ) {
 
     val preferences: Flow<UserPreferences> = context.lifeOsDataStore.data.map { prefs ->
-        val storedCutoff = prefs[KEY_DAY_CUTOFF_HOUR] ?: DayCutoff.DEFAULT_CUTOFF_HOUR
         val morningHour = prefs[KEY_SLEEP_MORNING_HOUR] ?: UserPreferences.DEFAULT_SLEEP_MORNING_HOUR
         val morningMinute = prefs[KEY_SLEEP_MORNING_MINUTE] ?: UserPreferences.DEFAULT_SLEEP_MORNING_MINUTE
         val middayHour = prefs[KEY_SLEEP_MIDDAY_HOUR] ?: UserPreferences.DEFAULT_SLEEP_MIDDAY_HOUR
         val middayMinute = prefs[KEY_SLEEP_MIDDAY_MINUTE] ?: UserPreferences.DEFAULT_SLEEP_MIDDAY_MINUTE
 
         UserPreferences(
-            dayCutoffHour = UserPreferences.clampCutoffHour(storedCutoff),
+            dayCutoffHour = DayCutoff.DEFAULT_CUTOFF_HOUR,
             themeMode = ThemeMode.fromStoredName(prefs[KEY_THEME_MODE]),
             amoledDark = prefs[KEY_AMOLED_DARK] ?: false,
             sleepMorningHour = UserPreferences.clampHour(morningHour),

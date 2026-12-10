@@ -2,9 +2,11 @@ package app.lifeos.collectors.usage
 
 import androidx.room.withTransaction
 import app.lifeos.BuildConfig
+import app.lifeos.collectors.health.HealthConnectReader
 import app.lifeos.collectors.steps.StepsCollector
 import app.lifeos.collectors.steps.StepsDeltaCalculator
 import app.lifeos.collectors.steps.StepsPayload
+import app.lifeos.core.apps.AppMetadataResolver
 import app.lifeos.core.db.LifeOsDatabase
 import app.lifeos.core.db.dao.EventDao
 import app.lifeos.core.files.DayMirrorRegenerator
@@ -60,8 +62,10 @@ class UsageCollectorCoordinator @Inject constructor(
     private val database: LifeOsDatabase,
     private val eventDao: EventDao,
     private val usageStatsReader: UsageStatsReader,
+    private val appMetadataResolver: AppMetadataResolver,
     private val batterySnapshotReader: BatterySnapshotReader,
     private val stepsCollector: StepsCollector,
+    private val healthConnectReader: HealthConnectReader,
     private val collectorStateStore: CollectorStateStore,
     private val preferencesRepository: UserPreferencesRepository,
     private val dailyRollupRepository: DailyRollupRepository,
@@ -88,7 +92,12 @@ class UsageCollectorCoordinator @Inject constructor(
                 val queryStartMs = if (previous.watermarkTsUtc > 0L) {
                     (previous.watermarkTsUtc - WATERMARK_OVERLAP_MS).coerceAtLeast(0L)
                 } else {
-                    (runTs - INITIAL_LOOKBACK_MS).coerceAtLeast(0L)
+                    val midnightTodayMs = ZonedDateTime.now()
+                        .toLocalDate()
+                        .atStartOfDay(ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                    (midnightTodayMs - PRE_MIDNIGHT_LOOKBACK_MS).coerceAtLeast(0L)
                 }
 
                 val rawEvents = if (hasUsageAccess) {
@@ -97,12 +106,19 @@ class UsageCollectorCoordinator @Inject constructor(
                     emptyList()
                 }
 
+                val excludedPackages = buildSet {
+                    addAll(UsageCollectorEngine.DEFAULT_EXCLUDED_PACKAGES)
+                    usageStatsReader.getDefaultLauncherPackage()?.let(::add)
+                }
+
                 val engineOutput = UsageCollectorEngine.process(
                     rawEvents = rawEvents,
                     previousState = previous.openSessionState,
                     tzOffsetMinProvider = tzOffsetProvider,
                     cutoffHour = cutoffHour,
-                    appVersion = BuildConfig.VERSION_NAME
+                    appVersion = BuildConfig.VERSION_NAME,
+                    excludedPackages = excludedPackages,
+                    checkpointTs = runTs
                 )
 
                 val gatedScreenEvents = if (prefs.screenEnabled) {
@@ -128,15 +144,24 @@ class UsageCollectorCoordinator @Inject constructor(
 
                 var nextStepBaseline: Long? = null
                 var stepsEvent: EventEnvelope? = null
-                if (prefs.stepsEnabled && stepsCollector.hasRequiredPermission()) {
-                    val currentStepCounter = stepsCollector.readCurrentCounter()
-                    if (currentStepCounter != null) {
-                        val deltaResult = StepsDeltaCalculator.computeDelta(
-                            currentCounter = currentStepCounter,
-                            lastBaseline = previous.lastStepCounterValue
-                        )
-                        nextStepBaseline = deltaResult.nextBaseline
-                        if (deltaResult.deltaSteps > 0) {
+                if (prefs.stepsEnabled) {
+                    val midnightTodayMs = ZonedDateTime.now()
+                        .toLocalDate()
+                        .atStartOfDay(ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                    val hcSteps = healthConnectReader.readStepsTotal(midnightTodayMs, runTs)
+                    if (hcSteps != null && hcSteps > 0L) {
+                        val recordedToday = eventDao.getByDate(runLocalDate)
+                            .asSequence()
+                            .filter { it.stream == EventStreams.STEPS }
+                            .sumOf { entity ->
+                                runCatching {
+                                    json.decodeFromString<StepsPayload>(entity.payload).deltaSteps
+                                }.getOrDefault(0)
+                            }
+                        val delta = (hcSteps.toInt() - recordedToday).coerceAtLeast(0)
+                        if (delta > 0) {
                             stepsEvent = EventEnvelope(
                                 id = UUID.randomUUID().toString(),
                                 tsUtc = runTs,
@@ -146,14 +171,42 @@ class UsageCollectorCoordinator @Inject constructor(
                                 type = StepsCollector.TYPE_STEPS_DELTA,
                                 payload = json.encodeToJsonElement(
                                     StepsPayload(
-                                        deltaSteps = deltaResult.deltaSteps,
-                                        sensorTotal = currentStepCounter
+                                        deltaSteps = delta,
+                                        sensorTotal = hcSteps
                                     )
                                 ),
-                                source = source,
+                                source = "health_connect",
                                 schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
                                 appVersion = BuildConfig.VERSION_NAME
                             )
+                        }
+                    } else if (stepsCollector.hasRequiredPermission()) {
+                        val currentStepCounter = stepsCollector.readCurrentCounter()
+                        if (currentStepCounter != null) {
+                            val deltaResult = StepsDeltaCalculator.computeDelta(
+                                currentCounter = currentStepCounter,
+                                lastBaseline = previous.lastStepCounterValue
+                            )
+                            nextStepBaseline = deltaResult.nextBaseline
+                            if (deltaResult.deltaSteps > 0) {
+                                stepsEvent = EventEnvelope(
+                                    id = UUID.randomUUID().toString(),
+                                    tsUtc = runTs,
+                                    tzOffsetMin = runTzOffsetMin,
+                                    localDate = runLocalDate,
+                                    stream = EventStreams.STEPS,
+                                    type = StepsCollector.TYPE_STEPS_DELTA,
+                                    payload = json.encodeToJsonElement(
+                                        StepsPayload(
+                                            deltaSteps = deltaResult.deltaSteps,
+                                            sensorTotal = currentStepCounter
+                                        )
+                                    ),
+                                    source = source,
+                                    schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+                                    appVersion = BuildConfig.VERSION_NAME
+                                )
+                            }
                         }
                     }
                 }
@@ -189,6 +242,11 @@ class UsageCollectorCoordinator @Inject constructor(
                 val entities = allEnvelopes.map { it.toEntity(json) }
                 database.withTransaction {
                     eventDao.insertAll(entities)
+                }
+
+                val seenPackages = rawEvents.mapNotNull { it.packageName.takeIf { pkg -> pkg.isNotBlank() } }.distinct()
+                if (seenPackages.isNotEmpty()) {
+                    appMetadataResolver.resolveLabels(seenPackages)
                 }
 
                 val newWatermark = if (hasUsageAccess) {
@@ -287,6 +345,6 @@ class UsageCollectorCoordinator @Inject constructor(
     companion object {
         const val TYPE_HEARTBEAT = "HEARTBEAT"
         private const val WATERMARK_OVERLAP_MS = 60_000L
-        private const val INITIAL_LOOKBACK_MS = 24L * 60L * 60L * 1_000L
+        private const val PRE_MIDNIGHT_LOOKBACK_MS = 30L * 60L * 1_000L
     }
 }

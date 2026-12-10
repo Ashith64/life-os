@@ -88,16 +88,15 @@ class WebAccessibilityService : AccessibilityService() {
         // Best-effort incognito check on event metadata before touching window nodes.
         if (isEventIncognito(event, browserConfig)) return
 
-        val root = rootInActiveWindow ?: return
-        if (root.packageName?.toString() != browserConfig.packageName) return
+        val root = findBrowserRoot(browserConfig.packageName) ?: return
 
         // Best-effort incognito indicator check via explicit view IDs only.
         if (hasIncognitoIndicator(root, browserConfig)) return
 
-        val urlNodes = root.findAccessibilityNodeInfosByViewId(browserConfig.urlBarViewId)
+        val urlNode = findUrlBarNode(root, browserConfig)
         val nowMs = System.currentTimeMillis()
 
-        if (urlNodes.isNullOrEmpty()) {
+        if (urlNode == null) {
             // Only emit url_unavailable on window state changes so scrolling doesn't create noise.
             if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 emitIfAllowed(
@@ -111,7 +110,6 @@ class WebAccessibilityService : AccessibilityService() {
             return
         }
 
-        val urlNode = urlNodes.firstOrNull() ?: return
         if (urlNode.isPassword) return
 
         val hintOrDesc = listOfNotNull(
@@ -153,6 +151,51 @@ class WebAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun findBrowserRoot(packageName: String): AccessibilityNodeInfo? {
+        val active = rootInActiveWindow
+        if (active != null && active.packageName?.toString() == packageName) {
+            return active
+        }
+        return windows
+            ?.asSequence()
+            ?.mapNotNull { it.root }
+            ?.firstOrNull { it.packageName?.toString() == packageName }
+    }
+
+    private fun findUrlBarNode(
+        root: AccessibilityNodeInfo,
+        config: BrowserConfig
+    ): AccessibilityNodeInfo? {
+        for (viewId in config.urlBarViewIds) {
+            val matches = root.findAccessibilityNodeInfosByViewId(viewId)
+            val node = matches?.firstOrNull()
+            if (node != null) return node
+        }
+        // Bounded-depth fallback for browser toolbar EditText nodes (never password fields).
+        return findToolbarEditText(root, depth = 0)
+    }
+
+    private fun findToolbarEditText(
+        node: AccessibilityNodeInfo,
+        depth: Int
+    ): AccessibilityNodeInfo? {
+        if (depth > MAX_FALLBACK_DEPTH || node.isPassword) return null
+        val className = node.className?.toString().orEmpty()
+        if (className == "android.widget.EditText") {
+            val candidate = node.text?.toString()
+            if (!candidate.isNullOrBlank() && WebUrlParser.extractDomain(candidate) != null) {
+                return node
+            }
+        }
+        val childCount = node.childCount.coerceAtMost(MAX_FALLBACK_CHILDREN)
+        for (i in 0 until childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findToolbarEditText(child, depth + 1)
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun isEventIncognito(
@@ -239,5 +282,7 @@ class WebAccessibilityService : AccessibilityService() {
         const val TYPE_WEB_VISIT = "WEB_VISIT"
         const val SOURCE_ACCESSIBILITY = "accessibility_url_reader"
         private const val ROLLUP_REBUILD_THROTTLE_MS = 30_000L
+        private const val MAX_FALLBACK_DEPTH = 6
+        private const val MAX_FALLBACK_CHILDREN = 12
     }
 }

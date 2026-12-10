@@ -92,6 +92,12 @@ android {
         abortOnError = true
         warningsAsErrors = false
     }
+
+    packaging {
+        resources {
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
 }
 
 ksp {
@@ -150,6 +156,9 @@ dependencies {
     // Approved Phase 8 libraries (Google Tink StreamingAead + BouncyCastle scrypt KDF)
     implementation("com.google.crypto.tink:tink-android:1.15.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+
+    // Approved V2 library (Android Health Connect for Steps & Sleep; compatible with compileSdk 35 / AGP 8.7.3)
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha11")
 
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")

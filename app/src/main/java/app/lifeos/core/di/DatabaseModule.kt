@@ -2,7 +2,10 @@ package app.lifeos.core.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.lifeos.core.db.LifeOsDatabase
+import app.lifeos.core.db.dao.AppMetadataDao
 import app.lifeos.core.db.dao.DailyRollupDao
 import app.lifeos.core.db.dao.DiagnosticsDao
 import app.lifeos.core.db.dao.EventDao
@@ -21,6 +24,21 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
+    val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `app_metadata` (
+                    `package_name` TEXT NOT NULL,
+                    `app_label` TEXT NOT NULL,
+                    `updated_ts` INTEGER NOT NULL,
+                    PRIMARY KEY(`package_name`)
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideLifeOsDatabase(
@@ -31,7 +49,9 @@ object DatabaseModule {
             context,
             LifeOsDatabase::class.java,
             LifeOsDatabase.DATABASE_NAME
-        ).build()
+        )
+            .addMigrations(MIGRATION_1_2)
+            .build()
     }
 
     @Provides
@@ -54,4 +74,7 @@ object DatabaseModule {
 
     @Provides
     fun provideSyncDao(database: LifeOsDatabase): SyncDao = database.syncDao()
+
+    @Provides
+    fun provideAppMetadataDao(database: LifeOsDatabase): AppMetadataDao = database.appMetadataDao()
 }

@@ -27,11 +27,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.health.connect.client.PermissionController
+import app.lifeos.collectors.health.HealthConnectReader
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
@@ -75,6 +80,22 @@ fun SetupHealthScreen(
     }
     var activityRecognitionDeniedOnce by remember { mutableStateOf(false) }
     var notificationsDeniedOnce by remember { mutableStateOf(false) }
+    val hcReader = remember(context) { HealthConnectReader(context.applicationContext) }
+    val hcAvailable = remember(hcReader) { hcReader.isAvailable() }
+    var hcGranted by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(hcAvailable) {
+        if (hcAvailable) {
+            hcGranted = hcReader.hasAllPermissions()
+        }
+    }
+
+    val healthConnectLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract()
+    ) { grantedPermissions ->
+        hcGranted = HealthConnectReader.REQUIRED_PERMISSIONS.all { it in grantedPermissions }
+    }
 
     val activityRecognitionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -272,6 +293,33 @@ fun SetupHealthScreen(
             isReady = healthStatus.isNotificationListenerEnabled,
             isStub = false,
             onClick = { DeviceHealthChecker.openNotificationListenerSettings(context) }
+        ),
+        HealthCheckItem(
+            id = "health_connect",
+            title = "Health Connect (Steps & Sleep)",
+            description = when {
+                !hcAvailable -> "Health Connect is not installed on this device; using phone sensors."
+                hcGranted -> "Syncing Steps and Sleep directly from Health Connect / Samsung Health."
+                else -> "Grant read access to Steps and Sleep so counts match Samsung Health. Tap to allow."
+            },
+            statusLabel = when {
+                !hcAvailable -> "UNAVAILABLE"
+                hcGranted -> "GRANTED"
+                else -> "ACTION NEEDED"
+            },
+            isReady = hcGranted,
+            isStub = !hcAvailable,
+            onClick = if (hcAvailable) {
+                {
+                    if (hcGranted) {
+                        scope.launch { hcGranted = hcReader.hasAllPermissions() }
+                    } else {
+                        healthConnectLauncher.launch(HealthConnectReader.REQUIRED_PERMISSIONS)
+                    }
+                }
+            } else {
+                null
+            }
         ),
         HealthCheckItem(
             id = "daily_steps_sensor",

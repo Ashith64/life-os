@@ -7,11 +7,11 @@ import org.junit.Test
 class UserPreferencesTest {
 
     @Test
-    fun defaults_matchPhase1Spec() {
+    fun defaults_matchMidnightResetSpec() {
         val prefs = UserPreferences()
 
-        assertEquals(4, prefs.dayCutoffHour)
-        assertEquals("04:00", prefs.formattedCutoffHour)
+        assertEquals(0, prefs.dayCutoffHour)
+        assertEquals("00:00", prefs.formattedCutoffHour)
         assertEquals(ThemeMode.SYSTEM, prefs.themeMode)
         assertFalse(prefs.amoledDark)
     }
