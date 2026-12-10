@@ -35,6 +35,37 @@ class UsageStatsReader @Inject constructor(
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    fun queryDailyAppUsageCurbox(dayStartMs: Long, dayEndMs: Long): Map<String, Long> {
+        if (!hasUsageAccess() || dayEndMs <= dayStartMs) return emptyMap()
+        val usageStatsManager =
+            context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                ?: return emptyMap()
+
+        val lookbackStart = (dayStartMs - CurboxActivityTimeline.MAX_OPEN_MS).coerceAtLeast(0L)
+        val usageEvents = usageStatsManager.queryEvents(lookbackStart, dayEndMs) ?: return emptyMap()
+        val timeline = CurboxActivityTimeline(CurboxActivityTimeline.ignoredPackages(context))
+        val spansByPkg = HashMap<String, MutableList<Pair<Long, Long>>>()
+        val reusableEvent = UsageEvents.Event()
+
+        fun recordSpan(span: CurboxActivityTimeline.Span, rawEnd: Long) {
+            val s = maxOf(span.start, dayStartMs)
+            val e = minOf(rawEnd, dayEndMs)
+            if (e > s) {
+                spansByPkg.getOrPut(span.packageName) { mutableListOf() }.add(s to e)
+            }
+        }
+
+        while (usageEvents.hasNextEvent()) {
+            if (!usageEvents.getNextEvent(reusableEvent)) break
+            timeline.process(reusableEvent, ::recordSpan)
+        }
+        timeline.closeAll(dayEndMs, lost = false, ::recordSpan)
+
+        return spansByPkg.mapValues { (_, spans) ->
+            CurboxActivityTimeline.mergeSpansAndSum(spans)
+        }.filterValues { it > 0L }
+    }
+
     fun queryEvents(startMs: Long, endMs: Long): List<RawUsageEvent> {
         if (!hasUsageAccess() || endMs <= startMs) {
             return emptyList()

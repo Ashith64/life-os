@@ -10,6 +10,7 @@ import app.lifeos.core.rollups.DailyRollupMetrics
 import app.lifeos.core.rollups.DailyRollupRepository
 import app.lifeos.core.time.DayCutoff
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -61,6 +63,11 @@ class ScreenTimeViewModel @Inject constructor(
     private val hasUsageAccessFlow = MutableStateFlow(usageStatsReader.hasUsageAccess())
     private val selectedDateOverrideFlow = MutableStateFlow<String?>(null)
     private val resolvedLabelsFlow = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val liveTodayUsageFlow = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    init {
+        refreshLiveCurboxUsage()
+    }
 
     private val dateWindowFlow = preferencesRepository.preferences
         .map { prefs ->
@@ -83,35 +90,50 @@ class ScreenTimeViewModel @Inject constructor(
                     .onEach { rollups -> prefetchAppLabels(rollups) },
                 selectedDateOverrideFlow,
                 hasUsageAccessFlow,
-                resolvedLabelsFlow
-            ) { rollups, selectedOverride, hasUsageAccess, labelMap ->
+                resolvedLabelsFlow,
+                liveTodayUsageFlow
+            ) { rollups, selectedOverride, hasUsageAccess, labelMap, liveToday ->
                 val rollupByDate = rollups.associateBy { it.localDate }
                 val windowDates = buildWindowDates(startDate, 7)
                 val effectiveSelected = selectedOverride
                     ?.takeIf { it in windowDates }
                     ?: todayDate
 
+                val liveTodayTotalMs = liveToday.values.sum()
                 val weeklyBars = windowDates.map { dateStr ->
                     val localDate = LocalDate.parse(dateStr)
                     val shortDay = localDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+                    val barDuration = if (dateStr == todayDate && liveTodayTotalMs > 0L) {
+                        liveTodayTotalMs
+                    } else {
+                        rollupByDate[dateStr]?.totalAppForegroundMs ?: 0L
+                    }
                     WeeklyBarDayItem(
                         localDate = dateStr,
                         shortLabel = shortDay,
-                        durationMs = rollupByDate[dateStr]?.totalAppForegroundMs ?: 0L
+                        durationMs = barDuration
                     )
                 }
 
                 val selectedRollup = rollupByDate[effectiveSelected]
-                val rawTopApps = selectedRollup?.topApps.orEmpty()
-                val maxAppDuration = rawTopApps.maxOfOrNull { it.durationMs }?.coerceAtLeast(1L) ?: 1L
+                val useLiveToday = effectiveSelected == todayDate && liveToday.isNotEmpty()
+                val rawApps: List<Pair<String, Pair<Long, Int>>> = if (useLiveToday) {
+                    val sessionCounts = selectedRollup?.topApps?.associate { it.packageName to it.sessionCount }.orEmpty()
+                    liveToday.entries
+                        .sortedByDescending { it.value }
+                        .map { (pkg, dur) -> pkg to (dur to (sessionCounts[pkg] ?: 1)) }
+                } else {
+                    selectedRollup?.topApps.orEmpty().map { it.packageName to (it.durationMs to it.sessionCount) }
+                }
+                val maxAppDuration = rawApps.maxOfOrNull { it.second.first }?.coerceAtLeast(1L) ?: 1L
 
-                val topApps = rawTopApps.map { app ->
+                val topApps = rawApps.map { (pkg, stats) ->
                     AppUsageDisplayItem(
-                        packageName = app.packageName,
-                        displayLabel = labelMap[app.packageName] ?: app.packageName,
-                        durationMs = app.durationMs,
-                        sessionCount = app.sessionCount,
-                        shareFraction = (app.durationMs.toFloat() / maxAppDuration.toFloat())
+                        packageName = pkg,
+                        displayLabel = labelMap[pkg] ?: pkg,
+                        durationMs = stats.first,
+                        sessionCount = stats.second,
+                        shareFraction = (stats.first.toFloat() / maxAppDuration.toFloat())
                             .coerceIn(0f, 1f)
                     )
                 }
@@ -120,7 +142,7 @@ class ScreenTimeViewModel @Inject constructor(
                     todayDate = todayDate,
                     selectedDate = effectiveSelected,
                     hasUsageAccess = hasUsageAccess,
-                    totalAppForegroundMs = selectedRollup?.totalAppForegroundMs ?: 0L,
+                    totalAppForegroundMs = if (useLiveToday) liveTodayTotalMs else (selectedRollup?.totalAppForegroundMs ?: 0L),
                     totalScreenOnMs = selectedRollup?.totalScreenOnMs ?: 0L,
                     unlockCount = selectedRollup?.unlockCount ?: 0,
                     weeklyBars = weeklyBars,
@@ -145,11 +167,36 @@ class ScreenTimeViewModel @Inject constructor(
         if (granted && !previouslyGranted) {
             usageWorkScheduler.enqueueImmediateCatchUp()
         }
+        refreshLiveCurboxUsage()
     }
 
     fun refreshNow() {
         hasUsageAccessFlow.value = usageStatsReader.hasUsageAccess()
         usageWorkScheduler.enqueueImmediateCatchUp()
+        refreshLiveCurboxUsage()
+    }
+
+    private fun refreshLiveCurboxUsage() {
+        viewModelScope.launch {
+            val usage = withContext(Dispatchers.IO) {
+                val nowMs = System.currentTimeMillis()
+                val midnightMs = LocalDate.now()
+                    .atStartOfDay(ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli()
+                usageStatsReader.queryDailyAppUsageCurbox(midnightMs, nowMs)
+            }
+            if (usage.isNotEmpty()) {
+                liveTodayUsageFlow.value = usage
+                val missing = usage.keys.filter { it !in resolvedLabelsFlow.value }
+                if (missing.isNotEmpty()) {
+                    val labels = appMetadataResolver.resolveLabels(missing)
+                    if (labels.isNotEmpty()) {
+                        resolvedLabelsFlow.value = resolvedLabelsFlow.value + labels
+                    }
+                }
+            }
+        }
     }
 
     private fun prefetchAppLabels(rollups: List<DailyRollupMetrics>) {

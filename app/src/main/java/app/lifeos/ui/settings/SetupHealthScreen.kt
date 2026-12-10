@@ -34,6 +34,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.content.Intent
+import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import app.lifeos.collectors.health.HealthConnectReader
 import kotlinx.coroutines.launch
@@ -94,7 +96,20 @@ fun SetupHealthScreen(
     val healthConnectLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
     ) { grantedPermissions ->
-        hcGranted = HealthConnectReader.REQUIRED_PERMISSIONS.all { it in grantedPermissions }
+        val allGranted = HealthConnectReader.REQUIRED_PERMISSIONS.all { it in grantedPermissions }
+        hcGranted = allGranted
+        if (!allGranted) {
+            runCatching {
+                context.startActivity(
+                    Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
+                        .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
+                )
+            }.onFailure {
+                runCatching {
+                    context.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+                }
+            }
+        }
     }
 
     val activityRecognitionLauncher = rememberLauncherForActivityResult(
