@@ -284,19 +284,6 @@ fun SetupHealthScreen(
             onClick = onOpenEncryption
         ),
         HealthCheckItem(
-            id = "accessibility_url",
-            title = "Accessibility URL Reader",
-            description = if (healthStatus.isAccessibilityServiceEnabled) {
-                "Reading browser domains for Chrome and Samsung Internet (skips incognito & passwords)."
-            } else {
-                "Optional: enable in Accessibility Settings for best-effort Chrome & Samsung Internet domain tracking."
-            },
-            statusLabel = if (healthStatus.isAccessibilityServiceEnabled) "GRANTED" else "ACTION NEEDED",
-            isReady = healthStatus.isAccessibilityServiceEnabled,
-            isStub = false,
-            onClick = { DeviceHealthChecker.openAccessibilitySettings(context) }
-        ),
-        HealthCheckItem(
             id = "notification_listener",
             title = "Notification Counter",
             description = if (healthStatus.isNotificationListenerEnabled) {

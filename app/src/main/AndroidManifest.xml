@@ -66,20 +66,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Browser URL bar reader (Phase 7) — findAccessibilityNodeInfosByViewId only -->
-        <service
-            android:name=".collectors.web.WebAccessibilityService"
-            android:exported="false"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/web_accessibility_service_config" />
-        </service>
-
         <!-- Notification counter (Phase 7) — counts only, never reads notification content -->
         <service
             android:name=".collectors.notifications.NotificationCountListenerService"

@@ -8,8 +8,6 @@ import app.lifeos.collectors.usage.AppSessionPayload
 import app.lifeos.collectors.usage.ScreenEventPayload
 import app.lifeos.collectors.usage.UsageCollectorEngine
 import app.lifeos.collectors.usage.UsageEventType
-import app.lifeos.collectors.web.WebAccessibilityService
-import app.lifeos.collectors.web.WebBrowserConfig
 import app.lifeos.collectors.web.WebVisitPayload
 import app.lifeos.core.checkins.CheckInPayload
 import app.lifeos.core.checkins.CheckInRepository
@@ -297,15 +295,15 @@ class DailyRollupEngineTest {
         tzOffsetMin = 330,
         localDate = localDate,
         stream = EventStreams.WEB,
-        type = WebAccessibilityService.TYPE_WEB_VISIT,
+        type = "WEB_VISIT",
         payload = json.encodeToJsonElement(
             WebVisitPayload(
-                browserPackage = WebBrowserConfig.PACKAGE_CHROME,
+                browserPackage = "com.android.chrome",
                 domain = domain,
                 status = status
             )
         ),
-        source = WebAccessibilityService.SOURCE_ACCESSIBILITY,
+        source = "accessibility_url_reader",
         schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
         appVersion = "0.1.0-alpha01"
     )

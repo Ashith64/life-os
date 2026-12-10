@@ -87,8 +87,6 @@ import app.lifeos.ui.today.TodayScreen
 import app.lifeos.ui.today.TodayViewModel
 import app.lifeos.ui.trends.WeeklyTrendsScreen
 import app.lifeos.ui.trends.WeeklyTrendsViewModel
-import app.lifeos.ui.websites.WebsitesScreen
-import app.lifeos.ui.websites.WebsitesViewModel
 
 private data class TimePreset(
     val hour: Int,
@@ -215,7 +213,6 @@ fun LifeOsAppShell(
                     onSubmitCheckIn = todayViewModel::submitCheckIn,
                     onOpenWeeklyTrends = { navController.navigate(NestedRoutes.WEEKLY_TRENDS) },
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
-                    onOpenWebsites = { navController.navigate(NestedRoutes.WEBSITES) },
                     onOpenSleep = {
                         navController.navigate(TopLevelTab.SLEEP.route) {
                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -262,8 +259,7 @@ fun LifeOsAppShell(
                     onSelectDate = screenViewModel::selectDate,
                     onRefreshNow = screenViewModel::refreshNow,
                     onResumeCheck = screenViewModel::onResumeCheck,
-                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
-                    onOpenWebsites = { navController.navigate(NestedRoutes.WEBSITES) }
+                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
                 )
             }
             composable(TopLevelTab.JOURNAL.route) {
@@ -398,17 +394,6 @@ fun LifeOsAppShell(
                     uiState = trendsState,
                     onSelectWindowDays = trendsViewModel::selectWindowDays,
                     onSelectDate = trendsViewModel::selectDate,
-                    onBack = { navController.popBackStack() }
-                )
-            }
-            composable(NestedRoutes.WEBSITES) {
-                val websitesViewModel: WebsitesViewModel = hiltViewModel()
-                val websitesState by websitesViewModel.uiState.collectAsStateWithLifecycle()
-                WebsitesScreen(
-                    uiState = websitesState,
-                    onSelectDate = websitesViewModel::selectDate,
-                    onResumeCheck = websitesViewModel::onResumeCheck,
-                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -720,15 +705,6 @@ private fun MoreTabScreen(
                     checked = preferences.appSessionEnabled,
                     shape = LifeOsGroupedShapes.VerticalMiddle,
                     onCheckedChange = { onToggleStream(EventStreams.APP_SESSION, it) }
-                )
-            }
-            item(key = "stream_web") {
-                StreamToggleTile(
-                    title = "Websites",
-                    subtitle = "Best-effort Chrome and Samsung Internet domains (skips incognito)",
-                    checked = preferences.webEnabled,
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
-                    onCheckedChange = { onToggleStream(EventStreams.WEB, it) }
                 )
             }
             item(key = "stream_sleep") {

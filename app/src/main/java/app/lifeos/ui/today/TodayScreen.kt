@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -79,7 +78,6 @@ fun TodayScreen(
     onSubmitCheckIn: () -> Unit,
     onOpenWeeklyTrends: () -> Unit = {},
     onOpenDriveBackup: () -> Unit = {},
-    onOpenWebsites: () -> Unit = {},
     onOpenSleep: () -> Unit = {},
     onOpenScreenTime: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -260,13 +258,11 @@ fun TodayScreen(
                 }
             }
 
-            // 1a. Compact Activity & Extras card (Steps, Notifications, Websites)
+            // 1a. Compact Activity & Extras card (Steps, Notifications)
             item(key = "activity_extras_card") {
                 ActivityExtrasCard(
                     stepCount = glance.stepCount,
                     notificationCount = glance.notificationCount,
-                    webVisitCount = glance.webVisitCount,
-                    onOpenWebsites = onOpenWebsites,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
@@ -518,8 +514,6 @@ fun TodayScreen(
 private fun ActivityExtrasCard(
     stepCount: Int,
     notificationCount: Int,
-    webVisitCount: Int,
-    onOpenWebsites: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -555,13 +549,6 @@ private fun ActivityExtrasCard(
                     value = notificationCount.toString(),
                     label = "Notifs",
                     onClick = null,
-                    modifier = Modifier.weight(1f)
-                )
-                ActivityExtraStatCell(
-                    icon = Icons.Rounded.Language,
-                    value = "$webVisitCount ${if (webVisitCount == 1) "visit" else "visits"}",
-                    label = "Websites",
-                    onClick = onOpenWebsites,
                     modifier = Modifier.weight(1f)
                 )
             }

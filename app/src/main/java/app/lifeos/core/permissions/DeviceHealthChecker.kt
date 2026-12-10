@@ -17,7 +17,6 @@ import android.os.Process
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import app.lifeos.collectors.web.WebAccessibilityService
 import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.security.EncryptionMeta
@@ -29,7 +28,6 @@ data class DeviceHealthStatus(
     val isIgnoringBatteryOptimizations: Boolean = false,
     val hasActivityRecognition: Boolean = false,
     val hasPostNotifications: Boolean = false,
-    val isAccessibilityServiceEnabled: Boolean = false,
     val isNotificationListenerEnabled: Boolean = false,
     val hasStepCounterSensor: Boolean = false,
     val isEncryptionEnabled: Boolean = false
@@ -44,7 +42,6 @@ object DeviceHealthChecker {
             isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations(appContext),
             hasActivityRecognition = hasActivityRecognition(appContext),
             hasPostNotifications = hasPostNotifications(appContext),
-            isAccessibilityServiceEnabled = isAccessibilityServiceEnabled(appContext),
             isNotificationListenerEnabled = isNotificationListenerEnabled(appContext),
             hasStepCounterSensor = hasStepCounterSensor(appContext),
             isEncryptionEnabled = isEncryptionEnabled(appContext)
@@ -98,34 +95,6 @@ object DeviceHealthChecker {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun isAccessibilityServiceEnabled(context: Context): Boolean {
-        val accessibilityEnabled = runCatching {
-            Settings.Secure.getInt(
-                context.contentResolver,
-                Settings.Secure.ACCESSIBILITY_ENABLED,
-                0
-            )
-        }.getOrDefault(0)
-        if (accessibilityEnabled != 1) return false
-
-        val enabledServices = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ).orEmpty()
-        if (enabledServices.isBlank()) return false
-
-        val expectedComponent = ComponentName(context, WebAccessibilityService::class.java)
-        val fullName = expectedComponent.flattenToString()
-        val shortName = expectedComponent.flattenToShortString()
-
-        return enabledServices
-            .split(':')
-            .any { entry ->
-                entry.equals(fullName, ignoreCase = true) ||
-                    entry.equals(shortName, ignoreCase = true)
-            }
-    }
-
     fun isNotificationListenerEnabled(context: Context): Boolean {
         return NotificationManagerCompat
             .getEnabledListenerPackages(context)
@@ -173,14 +142,6 @@ object DeviceHealthChecker {
         val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         val appDetailsFallback = buildAppDetailsIntent(context)
         launchSafely(context, primary, fallback, appDetailsFallback)
-    }
-
-    fun openAccessibilitySettings(context: Context) {
-        launchSafely(
-            context,
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-            buildAppDetailsIntent(context)
-        )
     }
 
     fun openNotificationListenerSettings(context: Context) {
