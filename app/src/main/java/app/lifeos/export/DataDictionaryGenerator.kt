@@ -81,6 +81,7 @@ object DataDictionaryGenerator {
         appendLine("| `sleep_duration_ms` | Long? | Primary sleep duration in milliseconds. |")
         appendLine("| `sleep_confidence` | Float? | Estimation confidence (`0.0..1.0`). |")
         appendLine("| `sleep_verified` | Boolean? | `true` if confirmed or edited by the user. |")
+        appendLine("| `sleep_quality` | Integer? | Optional `1..5` user-rated sleep quality. |")
         appendLine("| `step_count` | Integer | Total daily step deltas recorded from the hardware step counter. |")
         appendLine()
 
@@ -118,6 +119,7 @@ object DataDictionaryGenerator {
         appendLine("| `awakenings` | Integer | Count of brief (<20m) overnight interruptions. |")
         appendLine("| `nap` | Boolean | `true` for daytime nap candidates. |")
         appendLine("| `engine_version` | Integer | Sleep engine algorithm version. |")
+        appendLine("| `quality` | Integer? | Optional `1..5` user-rated sleep quality. |")
         appendLine()
 
         appendLine("## 6. `csv/journal_entries.csv`")

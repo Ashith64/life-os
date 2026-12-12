@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.core.motivation.MotivationEngine
 import app.lifeos.core.prefs.ThemeMode
+import app.lifeos.features.sleep.SleepWakeupNotifier
 import app.lifeos.security.BiometricAuthHelper
 import app.lifeos.sync.DriveSyncNotificationHelper
 import app.lifeos.ui.lock.LockScreen
@@ -78,6 +79,7 @@ class MainActivity : FragmentActivity() {
     private val moreViewModel: MoreViewModel by viewModels()
     private var isPromptShowing: Boolean = false
     private var pendingOpenDriveBackup by mutableStateOf(false)
+    private var pendingOpenSleepConfirmDate by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -153,8 +155,11 @@ class MainActivity : FragmentActivity() {
                                 onToggleAppLock = moreViewModel::setAppLockEnabled,
                                 onUpdateProfile = moreViewModel::updateUserProfile,
                                 onToggleStream = moreViewModel::setStreamEnabled,
+                                onToggleSleepWakeupReminder = moreViewModel::setSleepWakeupReminderEnabled,
                                 pendingOpenDriveBackup = pendingOpenDriveBackup,
-                                onConsumeOpenDriveBackup = { pendingOpenDriveBackup = false }
+                                onConsumeOpenDriveBackup = { pendingOpenDriveBackup = false },
+                                pendingOpenSleepConfirmDate = pendingOpenSleepConfirmDate,
+                                onConsumeOpenSleepConfirmDate = { pendingOpenSleepConfirmDate = null }
                             )
                         }
                     }
@@ -226,6 +231,11 @@ class MainActivity : FragmentActivity() {
         if (intent.getBooleanExtra(DriveSyncNotificationHelper.EXTRA_OPEN_DRIVE_BACKUP, false)) {
             pendingOpenDriveBackup = true
             intent.removeExtra(DriveSyncNotificationHelper.EXTRA_OPEN_DRIVE_BACKUP)
+        }
+        val confirmDate = intent.getStringExtra(SleepWakeupNotifier.EXTRA_EDIT_SLEEP_DATE)
+        if (!confirmDate.isNullOrBlank()) {
+            pendingOpenSleepConfirmDate = confirmDate
+            intent.removeExtra(SleepWakeupNotifier.EXTRA_EDIT_SLEEP_DATE)
         }
     }
 

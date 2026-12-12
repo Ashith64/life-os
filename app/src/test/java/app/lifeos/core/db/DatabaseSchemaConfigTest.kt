@@ -8,20 +8,24 @@ import java.io.File
 class DatabaseSchemaConfigTest {
 
     @Test
-    fun databaseConstants_matchV2Contract() {
+    fun databaseConstants_matchV3Contract() {
         assertEquals("life_os.db", LifeOsDatabase.DATABASE_NAME)
-        assertEquals(2, LifeOsDatabase.SCHEMA_VERSION)
+        assertEquals(3, LifeOsDatabase.SCHEMA_VERSION)
     }
 
     @Test
-    fun exportedV2SchemaJson_existsAndContainsAllElevenTables() {
-        val schemaFile = File("schemas/app.lifeos.core.db.LifeOsDatabase/2.json")
+    fun exportedV3SchemaJson_existsAndContainsAllElevenTablesAndQualityColumn() {
+        val schemaFile = File("schemas/app.lifeos.core.db.LifeOsDatabase/3.json")
         assertTrue(
             "Expected Room exported schema at ${schemaFile.absolutePath}",
             schemaFile.exists()
         )
 
         val content = schemaFile.readText(Charsets.UTF_8)
+        assertTrue(
+            "Exported v3 schema should contain sleep_nights.quality column",
+            content.contains("\"columnName\": \"quality\"")
+        )
         val expectedTables = listOf(
             "events",
             "task_templates",

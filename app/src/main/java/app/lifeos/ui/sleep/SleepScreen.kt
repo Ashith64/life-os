@@ -82,7 +82,7 @@ fun SleepScreen(
     onOpenEditor: (SleepNightDisplayItem) -> Unit,
     onOpenEditorForDate: (String) -> Unit,
     onDismissEditor: () -> Unit,
-    onSaveEdit: (String, Long, Long) -> Unit,
+    onSaveEdit: (String, Long, Long, Int?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeNight = uiState.primaryNight
@@ -334,6 +334,23 @@ fun SleepScreen(
                                     wakeLabel = night.wakeLabel,
                                     durationMs = night.durationMs
                                 )
+                                night.quality?.let { q ->
+                                    val qColor = sleepQualityColor(q)
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = qColor.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, qColor.copy(alpha = 0.35f))
+                                    ) {
+                                        Text(
+                                            text = "Sleep Quality: $q/5 • ${sleepQualityLabel(q)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = qColor,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
                             } else {
                                 Text(
                                     text = "Tap Edit Times below to log bedtime and wake time.",
@@ -348,7 +365,7 @@ fun SleepScreen(
                             ) {
                                 if (night != null && !night.verified) {
                                     Button(
-                                        onClick = { onConfirmNight(night) },
+                                        onClick = { onOpenEditor(night) },
                                         shape = RoundedCornerShape(50),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = LifeOsColors.Cyan,
@@ -364,7 +381,7 @@ fun SleepScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Confirm", fontWeight = FontWeight.SemiBold)
+                                        Text("Confirm & Rate", fontWeight = FontWeight.SemiBold)
                                     }
                                 }
 

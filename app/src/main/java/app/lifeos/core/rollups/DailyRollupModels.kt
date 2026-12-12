@@ -60,6 +60,8 @@ data class DailyRollupMetrics(
     val sleepConfidence: Float? = null,
     @SerialName("sleep_verified")
     val sleepVerified: Boolean? = null,
+    @SerialName("sleep_quality")
+    val sleepQuality: Int? = null,
     @SerialName("step_count")
     val stepCount: Int = 0
 ) {

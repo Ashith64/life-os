@@ -23,7 +23,7 @@ This document is the single source of truth for the data model, day-file mirror,
 - **`journal_questions`**: `text`, `sort_order`, `active` flag.
 - **`journal_entries`**: `local_date`, `answers` (JSON keyed by question id, with question text snapshot), `free_text`, `mood`.
 - **`attachments`**: `entry_id`, `relative_path`, `mime`, `size`, `sha256`.
-- **`sleep_nights`**: `night_date`, `bed_ts`, `wake_ts`, `source` (`auto`, `edited`), `confidence` (0–1), `verified` flag, `awakenings`, `nap` flag, `engine_version`.
+- **`sleep_nights`**: `night_date`, `bed_ts`, `wake_ts`, `source` (`auto`, `health_connect`, `edited`), `confidence` (0–1), `verified` flag, `awakenings`, `nap` flag, `engine_version`, `quality` (`1..5`, nullable).
 - **`daily_rollups`**: `local_date`, `metrics` (JSON), `rollup_version`. Rebuildable at any time from raw tables.
 - **`sync_state`**: one row per file with `relative_path`, `content_hash`, `drive_file_id`, `last_success_ts`, `last_error`.
 - **`pending_drive_deletes`**: `drive_file_id`, `queued_ts`, cleared only after Drive returns `204` or `404` so hard deletes never leave orphaned Drive files.

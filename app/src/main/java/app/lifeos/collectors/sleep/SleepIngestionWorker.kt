@@ -14,6 +14,7 @@ import app.lifeos.core.model.EventStreams
 import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.sleep.SleepRepository
 import app.lifeos.core.time.DayCutoff
+import app.lifeos.features.sleep.SleepWakeupNotifier
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -35,7 +36,8 @@ class SleepIngestionWorker @AssistedInject constructor(
     private val eventDao: EventDao,
     private val preferencesRepository: UserPreferencesRepository,
     private val dayMirrorRegenerator: DayMirrorRegenerator,
-    private val sleepRepository: SleepRepository
+    private val sleepRepository: SleepRepository,
+    private val sleepWakeupNotifier: SleepWakeupNotifier
 ) : CoroutineWorker(appContext, params) {
 
     private val json: Json = EventEnvelope.DefaultJson
@@ -126,6 +128,12 @@ class SleepIngestionWorker @AssistedInject constructor(
 
             for (date in (affectedDates - segmentDates).sorted()) {
                 dayMirrorRegenerator.regenerateDay(date)
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val todayDate = DayCutoff.deriveLocalDate(nowMs, tzOffsetProvider(nowMs), cutoffHour)
+            if (todayDate in segmentDates) {
+                sleepWakeupNotifier.maybeNotifyForWakeup(todayDate = todayDate, nowUtcMs = nowMs)
             }
 
             Result.success()

@@ -54,7 +54,9 @@ data class UserPreferences(
     val screenEnabled: Boolean = true,
     val appSessionEnabled: Boolean = true,
     val sleepEnabled: Boolean = true,
-    val stepsEnabled: Boolean = true
+    val stepsEnabled: Boolean = true,
+    val sleepWakeupReminderEnabled: Boolean = true,
+    val lastSleepWakeupPromptDate: String? = null
 ) {
     val formattedCutoffHour: String
         get() = formatCutoffHour(dayCutoffHour)
@@ -112,7 +114,9 @@ class UserPreferencesRepository @Inject constructor(
             screenEnabled = prefs[KEY_STREAM_SCREEN_ENABLED] ?: true,
             appSessionEnabled = prefs[KEY_STREAM_APP_SESSION_ENABLED] ?: true,
             sleepEnabled = prefs[KEY_STREAM_SLEEP_ENABLED] ?: true,
-            stepsEnabled = prefs[KEY_STREAM_STEPS_ENABLED] ?: true
+            stepsEnabled = prefs[KEY_STREAM_STEPS_ENABLED] ?: true,
+            sleepWakeupReminderEnabled = prefs[KEY_SLEEP_WAKEUP_REMINDER_ENABLED] ?: true,
+            lastSleepWakeupPromptDate = prefs[KEY_LAST_SLEEP_WAKEUP_PROMPT_DATE]
         )
     }
 
@@ -238,6 +242,18 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setStepsEnabled(enabled: Boolean) =
         setStreamEnabled(EventStreams.STEPS, enabled)
 
+    suspend fun setSleepWakeupReminderEnabled(enabled: Boolean) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_SLEEP_WAKEUP_REMINDER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun recordSleepWakeupPromptDate(nightDate: String) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_LAST_SLEEP_WAKEUP_PROMPT_DATE] = nightDate
+        }
+    }
+
     private companion object {
         val KEY_DAY_CUTOFF_HOUR = intPreferencesKey("day_cutoff_hour")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
@@ -259,5 +275,7 @@ class UserPreferencesRepository @Inject constructor(
         val KEY_STREAM_APP_SESSION_ENABLED = booleanPreferencesKey("stream_app_session_enabled")
         val KEY_STREAM_SLEEP_ENABLED = booleanPreferencesKey("stream_sleep_enabled")
         val KEY_STREAM_STEPS_ENABLED = booleanPreferencesKey("stream_steps_enabled")
+        val KEY_SLEEP_WAKEUP_REMINDER_ENABLED = booleanPreferencesKey("sleep_wakeup_reminder_enabled")
+        val KEY_LAST_SLEEP_WAKEUP_PROMPT_DATE = stringPreferencesKey("last_sleep_wakeup_prompt_date")
     }
 }

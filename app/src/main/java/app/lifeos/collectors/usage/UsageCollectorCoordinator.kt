@@ -17,6 +17,8 @@ import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.rollups.DailyRollupRepository
 import app.lifeos.core.sleep.SleepRepository
 import app.lifeos.core.time.DayCutoff
+import app.lifeos.features.sleep.SleepWakeupGate
+import app.lifeos.features.sleep.SleepWakeupNotifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -68,7 +70,8 @@ class UsageCollectorCoordinator @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val dailyRollupRepository: DailyRollupRepository,
     private val dayMirrorRegenerator: DayMirrorRegenerator,
-    private val sleepRepository: SleepRepository
+    private val sleepRepository: SleepRepository,
+    private val sleepWakeupNotifier: SleepWakeupNotifier
 ) {
     private val mutex = Mutex()
     private val json: Json = EventEnvelope.DefaultJson
@@ -281,6 +284,26 @@ class UsageCollectorCoordinator @Inject constructor(
                 for (date in affectedDates.sorted()) {
                     dailyRollupRepository.rebuildDay(date, regenerateMirror = false)
                     dayMirrorRegenerator.regenerateDay(date)
+                }
+
+                val localHour = Instant.ofEpochMilli(runTs).atZone(ZoneId.systemDefault()).hour
+                if (
+                    SleepWakeupGate.shouldComputeMorningCandidate(
+                        sleepEnabled = prefs.sleepEnabled,
+                        wakeupReminderEnabled = prefs.sleepWakeupReminderEnabled,
+                        lastNotifiedDate = prefs.lastSleepWakeupPromptDate,
+                        todayDate = runLocalDate,
+                        localHour = localHour
+                    )
+                ) {
+                    sleepRepository.computeAndSaveNight(
+                        nightDate = runLocalDate,
+                        onlyIfUnverifiedAuto = true
+                    )
+                    sleepWakeupNotifier.maybeNotifyForWakeup(
+                        todayDate = runLocalDate,
+                        nowUtcMs = runTs
+                    )
                 }
 
                 UsageCollectionRunResult(

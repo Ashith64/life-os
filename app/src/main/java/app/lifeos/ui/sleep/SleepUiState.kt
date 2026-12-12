@@ -16,7 +16,8 @@ data class SleepNightDisplayItem(
     val confidenceLabel: String,
     val verified: Boolean,
     val source: String,
-    val nap: Boolean
+    val nap: Boolean,
+    val quality: Int? = null
 )
 
 data class SleepUiState(

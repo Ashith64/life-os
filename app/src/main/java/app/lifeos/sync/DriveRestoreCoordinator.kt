@@ -238,7 +238,8 @@ class DriveRestoreCoordinator @Inject constructor(
                                         verified = night.verified,
                                         awakenings = night.awakenings,
                                         nap = night.nap,
-                                        engineVersion = night.engineVersion
+                                        engineVersion = night.engineVersion,
+                                        quality = night.quality?.takeIf { it in 1..5 }
                                     )
                                 )
                                 sleepNightsRestored++

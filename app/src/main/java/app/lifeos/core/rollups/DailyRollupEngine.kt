@@ -171,6 +171,7 @@ object DailyRollupEngine {
             sleepDurationMs = sleepDurationMs,
             sleepConfidence = primarySleep?.confidence,
             sleepVerified = primarySleep?.verified,
+            sleepQuality = primarySleep?.quality,
             stepCount = stepCount
         )
     }

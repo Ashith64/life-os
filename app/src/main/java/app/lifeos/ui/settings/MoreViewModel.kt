@@ -71,4 +71,10 @@ class MoreViewModel @Inject constructor(
             }
         }
     }
+
+    fun setSleepWakeupReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSleepWakeupReminderEnabled(enabled)
+        }
+    }
 }

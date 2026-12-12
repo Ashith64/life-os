@@ -875,7 +875,8 @@ class LifeOsImporter(
             verified = row.cell(col, "verified")?.toBooleanStrictOrNull() ?: false,
             awakenings = row.cell(col, "awakenings")?.toIntOrNull() ?: 0,
             nap = row.cell(col, "nap")?.toBooleanStrictOrNull() ?: false,
-            engineVersion = engineVersion
+            engineVersion = engineVersion,
+            quality = row.cell(col, "quality")?.toIntOrNull()?.takeIf { it in 1..5 }
         )
     }.getOrElse { ex ->
         errors.add(

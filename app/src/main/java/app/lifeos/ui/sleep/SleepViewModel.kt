@@ -7,6 +7,7 @@ import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.rollups.DailyRollupRepository
 import app.lifeos.core.sleep.SleepRepository
 import app.lifeos.core.time.DayCutoff
+import app.lifeos.features.sleep.SleepWakeupNotifier
 import app.lifeos.ui.screen.WeeklyBarDayItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,7 +35,8 @@ import kotlin.math.roundToInt
 class SleepViewModel @Inject constructor(
     private val sleepRepository: SleepRepository,
     private val dailyRollupRepository: DailyRollupRepository,
-    private val preferencesRepository: UserPreferencesRepository
+    private val preferencesRepository: UserPreferencesRepository,
+    private val sleepWakeupNotifier: SleepWakeupNotifier
 ) : ViewModel() {
 
     private val selectedDateOverrideFlow = MutableStateFlow<String?>(null)
@@ -178,9 +180,10 @@ class SleepViewModel @Inject constructor(
         }
     }
 
-    fun confirmNight(nightId: Long) {
+    fun confirmNight(nightId: Long, quality: Int? = null) {
         viewModelScope.launch {
-            sleepRepository.confirmNight(nightId)
+            sleepRepository.confirmNight(nightId = nightId, quality = quality)
+            sleepWakeupNotifier.cancelNotification()
         }
     }
 
@@ -194,6 +197,7 @@ class SleepViewModel @Inject constructor(
         selectedDateOverrideFlow.value = nightDate
         viewModelScope.launch {
             val existing = sleepRepository.getPrimaryNightForDate(nightDate)
+                ?: sleepRepository.computeAndSaveNight(nightDate, onlyIfUnverifiedAuto = true)
             editingDateOverrideFlow.value = nightDate
             editingNightFlow.value = existing?.let { toDisplayItem(it) }
         }
@@ -207,7 +211,8 @@ class SleepViewModel @Inject constructor(
     fun saveEdit(
         nightDate: String,
         bedTs: Long,
-        wakeTs: Long
+        wakeTs: Long,
+        quality: Int?
     ) {
         if (wakeTs <= bedTs || nightDate.isBlank()) return
         val currentEditing = editingNightFlow.value
@@ -216,15 +221,18 @@ class SleepViewModel @Inject constructor(
                 sleepRepository.editNight(
                     nightId = currentEditing.id,
                     bedTs = bedTs,
-                    wakeTs = wakeTs
+                    wakeTs = wakeTs,
+                    quality = quality
                 )
             } else {
                 sleepRepository.upsertManualNight(
                     nightDate = nightDate,
                     bedTs = bedTs,
-                    wakeTs = wakeTs
+                    wakeTs = wakeTs,
+                    quality = quality
                 )
             }
+            sleepWakeupNotifier.cancelNotification()
             dismissEditor()
         }
     }
@@ -254,7 +262,8 @@ class SleepViewModel @Inject constructor(
             confidenceLabel = "$pct% conf",
             verified = entity.verified,
             source = entity.source,
-            nap = entity.nap
+            nap = entity.nap,
+            quality = entity.quality
         )
     }
 

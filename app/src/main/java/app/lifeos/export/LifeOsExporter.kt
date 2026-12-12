@@ -490,7 +490,8 @@ class LifeOsExporter(
                         night.verified.toString(),
                         night.awakenings.toString(),
                         night.nap.toString(),
-                        night.engineVersion.toString()
+                        night.engineVersion.toString(),
+                        night.quality?.toString().orEmpty()
                     )
                 )
                 rowCount++
@@ -837,7 +838,8 @@ class LifeOsExporter(
             "verified",
             "awakenings",
             "nap",
-            "engine_version"
+            "engine_version",
+            "quality"
         )
 
         val JOURNAL_CSV_HEADERS: List<String> = listOf(

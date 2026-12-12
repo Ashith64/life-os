@@ -76,7 +76,8 @@ class SleepRefinementAndRollupTest {
             verified = true,
             awakenings = 1,
             nap = false,
-            engineVersion = SleepEngine.ENGINE_VERSION
+            engineVersion = SleepEngine.ENGINE_VERSION,
+            quality = 4
         )
 
         val doc = DaySleepDocument.fromEntities(localDate, listOf(nap, primary))
@@ -88,8 +89,10 @@ class SleepRefinementAndRollupTest {
         assertEquals(2, decoded.nights.size)
         assertFalse(decoded.nights[0].nap)
         assertEquals(8 * 3_600_000L, decoded.nights[0].durationMs)
+        assertEquals(4, decoded.nights[0].quality)
         assertTrue(decoded.nights[1].nap)
         assertEquals(45 * 60_000L, decoded.nights[1].durationMs)
+        assertNull(decoded.nights[1].quality)
     }
 
     @Test
@@ -104,7 +107,8 @@ class SleepRefinementAndRollupTest {
             verified = true,
             awakenings = 0,
             nap = false,
-            engineVersion = SleepEngine.ENGINE_VERSION
+            engineVersion = SleepEngine.ENGINE_VERSION,
+            quality = 5
         )
         val nap = SleepNightEntity(
             id = 11L,
@@ -133,6 +137,7 @@ class SleepRefinementAndRollupTest {
         assertEquals(8 * 3_600_000L, rollup.sleepDurationMs)
         assertEquals(1.0f, rollup.sleepConfidence)
         assertEquals(true, rollup.sleepVerified)
+        assertEquals(5, rollup.sleepQuality)
 
         val napOnlyRollup = DailyRollupEngine.compute(
             localDate = localDate,

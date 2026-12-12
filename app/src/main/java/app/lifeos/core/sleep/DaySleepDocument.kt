@@ -17,7 +17,8 @@ data class DaySleepNightDto(
     @SerialName("verified") val verified: Boolean,
     @SerialName("awakenings") val awakenings: Int,
     @SerialName("nap") val nap: Boolean,
-    @SerialName("engine_version") val engineVersion: Int
+    @SerialName("engine_version") val engineVersion: Int,
+    @SerialName("quality") val quality: Int? = null
 )
 
 @Serializable
@@ -45,7 +46,8 @@ data class DaySleepDocument(
                         verified = entity.verified,
                         awakenings = entity.awakenings,
                         nap = entity.nap,
-                        engineVersion = entity.engineVersion
+                        engineVersion = entity.engineVersion,
+                        quality = entity.quality
                     )
                 }
             return DaySleepDocument(

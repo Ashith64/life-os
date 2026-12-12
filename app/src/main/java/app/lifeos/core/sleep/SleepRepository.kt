@@ -106,7 +106,8 @@ class SleepRepository @Inject constructor(
                     verified = false,
                     awakenings = 0,
                     nap = false,
-                    engineVersion = SleepEngine.ENGINE_VERSION
+                    engineVersion = SleepEngine.ENGINE_VERSION,
+                    quality = currentPrimary?.quality
                 )
                 val id = sleepNightDao.upsert(entity)
                 entity.copy(id = id)
@@ -142,7 +143,8 @@ class SleepRepository @Inject constructor(
                     verified = false,
                     awakenings = primaryCandidate.awakenings,
                     nap = false,
-                    engineVersion = primaryCandidate.engineVersion
+                    engineVersion = primaryCandidate.engineVersion,
+                    quality = currentPrimary?.quality
                 )
                 val id = sleepNightDao.upsert(entity)
                 entity.copy(id = id)
@@ -173,9 +175,16 @@ class SleepRepository @Inject constructor(
         savedPrimary
     }
 
-    suspend fun confirmNight(nightId: Long): SleepNightEntity? = withContext(ioDispatcher) {
+    suspend fun confirmNight(
+        nightId: Long,
+        quality: Int? = null
+    ): SleepNightEntity? = withContext(ioDispatcher) {
         val existing = sleepNightDao.getById(nightId) ?: return@withContext null
-        val updated = existing.copy(verified = true)
+        val sanitizedQuality = quality?.takeIf { it in 1..5 } ?: existing.quality
+        val updated = existing.copy(
+            verified = true,
+            quality = sanitizedQuality
+        )
         sleepNightDao.upsert(updated)
         dailyRollupRepository.rebuildDay(updated.nightDate, regenerateMirror = true)
         updated
@@ -184,16 +193,19 @@ class SleepRepository @Inject constructor(
     suspend fun editNight(
         nightId: Long,
         bedTs: Long,
-        wakeTs: Long
+        wakeTs: Long,
+        quality: Int? = null
     ): SleepNightEntity? = withContext(ioDispatcher) {
         require(wakeTs > bedTs) { "wakeTs must be after bedTs" }
         val existing = sleepNightDao.getById(nightId) ?: return@withContext null
+        val sanitizedQuality = quality?.takeIf { it in 1..5 } ?: existing.quality
         val updated = existing.copy(
             bedTs = bedTs,
             wakeTs = wakeTs,
             source = SleepRefinementPolicy.SOURCE_EDITED,
             verified = true,
-            confidence = 1.0f
+            confidence = 1.0f,
+            quality = sanitizedQuality
         )
         sleepNightDao.upsert(updated)
         dailyRollupRepository.rebuildDay(updated.nightDate, regenerateMirror = true)
@@ -203,17 +215,20 @@ class SleepRepository @Inject constructor(
     suspend fun upsertManualNight(
         nightDate: String,
         bedTs: Long,
-        wakeTs: Long
+        wakeTs: Long,
+        quality: Int? = null
     ): SleepNightEntity = withContext(ioDispatcher) {
         require(wakeTs > bedTs) { "wakeTs must be after bedTs" }
         val existing = sleepNightDao.getPrimaryNightForDate(nightDate)
+        val sanitizedQuality = quality?.takeIf { it in 1..5 } ?: existing?.quality
         val entity = if (existing != null) {
             existing.copy(
                 bedTs = bedTs,
                 wakeTs = wakeTs,
                 source = SleepRefinementPolicy.SOURCE_EDITED,
                 verified = true,
-                confidence = 1.0f
+                confidence = 1.0f,
+                quality = sanitizedQuality
             )
         } else {
             SleepNightEntity(
@@ -225,7 +240,8 @@ class SleepRepository @Inject constructor(
                 verified = true,
                 awakenings = 0,
                 nap = false,
-                engineVersion = SleepEngine.ENGINE_VERSION
+                engineVersion = SleepEngine.ENGINE_VERSION,
+                quality = sanitizedQuality
             )
         }
         val id = sleepNightDao.upsert(entity)

@@ -39,6 +39,14 @@ object DatabaseModule {
         }
     }
 
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `sleep_nights` ADD COLUMN `quality` INTEGER"
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideLifeOsDatabase(
@@ -50,7 +58,7 @@ object DatabaseModule {
             LifeOsDatabase::class.java,
             LifeOsDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
 

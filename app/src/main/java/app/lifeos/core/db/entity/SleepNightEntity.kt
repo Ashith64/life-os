@@ -32,5 +32,7 @@ data class SleepNightEntity(
     @ColumnInfo(name = "nap")
     val nap: Boolean = false,
     @ColumnInfo(name = "engine_version")
-    val engineVersion: Int
+    val engineVersion: Int,
+    @ColumnInfo(name = "quality")
+    val quality: Int? = null
 )

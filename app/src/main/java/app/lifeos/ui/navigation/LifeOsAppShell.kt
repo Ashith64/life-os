@@ -122,8 +122,11 @@ fun LifeOsAppShell(
     onToggleAppLock: (Boolean) -> Unit,
     onUpdateProfile: (String, Set<String>) -> Unit,
     onToggleStream: (String, Boolean) -> Unit = { _, _ -> },
+    onToggleSleepWakeupReminder: (Boolean) -> Unit = {},
     pendingOpenDriveBackup: Boolean = false,
     onConsumeOpenDriveBackup: () -> Unit = {},
+    pendingOpenSleepConfirmDate: String? = null,
+    onConsumeOpenSleepConfirmDate: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val navController = rememberNavController()
@@ -169,6 +172,13 @@ fun LifeOsAppShell(
                 val sleepViewModel: SleepViewModel = hiltViewModel()
                 val screenViewModel: ScreenTimeViewModel = hiltViewModel()
                 val journalViewModel: JournalViewModel = hiltViewModel()
+
+                LaunchedEffect(pendingOpenSleepConfirmDate) {
+                    val date = pendingOpenSleepConfirmDate ?: return@LaunchedEffect
+                    pagerState.animateScrollToPage(TopLevelTab.SLEEP.ordinal)
+                    sleepViewModel.openEditorForDate(date)
+                    onConsumeOpenSleepConfirmDate()
+                }
 
                 HorizontalPager(
                     state = pagerState,
@@ -250,6 +260,7 @@ fun LifeOsAppShell(
                                 onToggleAppLock = onToggleAppLock,
                                 onUpdateProfile = onUpdateProfile,
                                 onToggleStream = onToggleStream,
+                                onToggleSleepWakeupReminder = onToggleSleepWakeupReminder,
                                 onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
                                 onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
                                 onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
@@ -425,6 +436,7 @@ private fun MoreTabScreen(
     onToggleAppLock: (Boolean) -> Unit,
     onUpdateProfile: (String, Set<String>) -> Unit,
     onToggleStream: (String, Boolean) -> Unit,
+    onToggleSleepWakeupReminder: (Boolean) -> Unit,
     onOpenTaskTemplates: () -> Unit,
     onOpenJournalQuestions: () -> Unit,
     onOpenDriveBackup: () -> Unit,
@@ -676,6 +688,17 @@ private fun MoreTabScreen(
                             subtitle = "Health Connect & passive Sleep API",
                             checked = preferences.sleepEnabled,
                             onCheckedChange = { onToggleStream(EventStreams.SLEEP_API, it) }
+                        )
+
+                        HorizontalDivider(thickness = 1.dp, color = LifeOsColors.Divider)
+
+                        CompactSwitchRow(
+                            icon = Icons.Rounded.NightsStay,
+                            accent = LifeOsColors.Indigo,
+                            title = "Wake-up Sleep Check",
+                            subtitle = "Auto-prompt on wakeup for times & quality",
+                            checked = preferences.sleepWakeupReminderEnabled,
+                            onCheckedChange = onToggleSleepWakeupReminder
                         )
 
                         HorizontalDivider(thickness = 1.dp, color = LifeOsColors.Divider)
