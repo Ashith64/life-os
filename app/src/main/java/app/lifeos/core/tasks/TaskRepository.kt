@@ -48,11 +48,17 @@ class TaskRepository @Inject constructor(
         }
     }
 
+    suspend fun getTemplateById(id: Long): TaskTemplateEntity? =
+        taskDao.getTemplateById(id)
+
     suspend fun createTemplate(
         title: String,
         recurrence: String,
         activeFrom: String,
-        activeTo: String? = null
+        activeTo: String? = null,
+        reminderEnabled: Boolean = false,
+        reminderHour: Int = 8,
+        reminderMinute: Int = 0
     ): Long {
         val cleanTitle = title.trim()
         require(cleanTitle.isNotEmpty()) { "Task template title cannot be blank" }
@@ -64,7 +70,10 @@ class TaskRepository @Inject constructor(
                 activeFrom = activeFrom,
                 activeTo = activeTo?.trim()?.ifEmpty { null },
                 sortOrder = nextSortOrder,
-                archived = false
+                archived = false,
+                reminderEnabled = reminderEnabled,
+                reminderHour = reminderHour.coerceIn(0, 23),
+                reminderMinute = reminderMinute.coerceIn(0, 59)
             )
         )
     }
@@ -75,13 +84,30 @@ class TaskRepository @Inject constructor(
         taskDao.updateTemplate(
             template.copy(
                 title = cleanTitle,
-                activeTo = template.activeTo?.trim()?.ifEmpty { null }
+                activeTo = template.activeTo?.trim()?.ifEmpty { null },
+                reminderHour = template.reminderHour.coerceIn(0, 23),
+                reminderMinute = template.reminderMinute.coerceIn(0, 59)
             )
         )
     }
 
     suspend fun setTemplateArchived(template: TaskTemplateEntity, archived: Boolean) {
         taskDao.updateTemplate(template.copy(archived = archived))
+    }
+
+    suspend fun reorderTemplates(orderedIds: List<Long>) {
+        if (orderedIds.isEmpty()) return
+        database.withTransaction {
+            val active = taskDao.getAllTemplates().filter { !it.archived }
+            val byId = active.associateBy { it.id }
+            val ordered = orderedIds.mapNotNull { byId[it] }
+            val remaining = active.filter { it.id !in orderedIds }
+            val combined = ordered + remaining
+            val updated = combined.mapIndexed { idx, tpl -> tpl.copy(sortOrder = idx) }
+            if (updated.isNotEmpty()) {
+                taskDao.updateTemplates(updated)
+            }
+        }
     }
 
     suspend fun moveTemplate(templateId: Long, moveUp: Boolean) {

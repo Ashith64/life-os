@@ -19,8 +19,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.lifeos.MainActivity
 import app.lifeos.R
+import app.lifeos.core.db.entity.TaskTemplateEntity
 import app.lifeos.core.permissions.DeviceHealthChecker
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.core.tasks.TaskRecurrence
 import app.lifeos.core.tasks.TaskRepository
 import app.lifeos.core.tasks.TaskStatus
 import app.lifeos.core.time.DayCutoff
@@ -32,7 +34,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -50,52 +54,85 @@ class TaskReminderWorker @AssistedInject constructor(
         ensureNotificationChannel(applicationContext)
         val notif: Notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.life_os_logo)
-            .setContentTitle("Checking daily rituals")
+            .setContentTitle("Focus Ritual")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
-        return ForegroundInfo(NOTIFICATION_ID, notif)
+        return ForegroundInfo(FOREGROUND_NOTIFICATION_ID, notif)
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = preferencesRepository.preferences.first()
-        if (!prefs.taskReminderEnabled) {
-            return@withContext Result.success()
-        }
+        val templateId = inputData.getLong(KEY_TEMPLATE_ID, -1L)
 
         val nowMs = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val tzOffsetMin = zone.rules.getOffset(Instant.ofEpochMilli(nowMs)).totalSeconds / 60
         val today = DayCutoff.deriveLocalDate(nowMs, tzOffsetMin, prefs.dayCutoffHour)
-
         taskRepository.ensureDayGenerated(today)
+
+        if (templateId > 0L) {
+            val template = taskRepository.getTemplateById(templateId)
+            if (template == null || template.archived || !template.reminderEnabled) {
+                scheduler.cancelTemplate(templateId)
+                return@withContext Result.success()
+            }
+
+            val dayOfWeek = LocalDate.parse(today).dayOfWeek
+            val isScheduledDay = template.recurrence != TaskRecurrence.WEEKDAYS ||
+                (dayOfWeek != DayOfWeek.SATURDAY && dayOfWeek != DayOfWeek.SUNDAY)
+
+            if (isScheduledDay && DeviceHealthChecker.hasPostNotifications(applicationContext)) {
+                val todayInstance = taskRepository.observeInstancesForDate(today)
+                    .first()
+                    .firstOrNull { it.templateId == templateId }
+                val isAlreadyDone = todayInstance?.status == TaskStatus.DONE ||
+                    todayInstance?.status == TaskStatus.DONE_LATE
+
+                val notificationId = TASK_NOTIFICATION_BASE_ID + (templateId % 500L).toInt()
+                val title = template.title
+                val body = if (isAlreadyDone) {
+                    "Already completed today — keep going."
+                } else {
+                    "Daily focus ritual reminder"
+                }
+                postNotification(
+                    context = applicationContext,
+                    notificationId = notificationId,
+                    title = title,
+                    body = body,
+                    expanded = body
+                )
+            }
+
+            scheduler.scheduleTemplate(template = template, forceNextDay = true)
+            return@withContext Result.success()
+        }
+
+        // Legacy fallback if fired without templateId
+        if (!prefs.taskReminderEnabled) {
+            return@withContext Result.success()
+        }
         val openTemplatesToday = taskRepository.observeInstancesForDate(today)
             .first()
             .filter { it.templateId != null && it.status == TaskStatus.OPEN }
-        val activeTemplatesCount = taskRepository.observeAllTemplates()
-            .first()
-            .count { !it.archived }
-
-        if (DeviceHealthChecker.hasPostNotifications(applicationContext)) {
-            postDailyRitualNotification(
+        if (openTemplatesToday.isNotEmpty() && DeviceHealthChecker.hasPostNotifications(applicationContext)) {
+            postNotification(
                 context = applicationContext,
-                openTitles = openTemplatesToday.map { it.title },
-                hasActiveTemplates = activeTemplatesCount > 0
+                notificationId = FOREGROUND_NOTIFICATION_ID,
+                title = "Today's Focus Rituals (${openTemplatesToday.size})",
+                body = openTemplatesToday.take(3).joinToString(" • ") { it.title },
+                expanded = openTemplatesToday.joinToString("\n") { "• ${it.title}" }
             )
         }
-
-        scheduler.scheduleDaily(
-            enabled = true,
-            hour = prefs.taskReminderHour,
-            minute = prefs.taskReminderMinute,
-            forceNextDay = true
-        )
         Result.success()
     }
 
-    private fun postDailyRitualNotification(
+    private fun postNotification(
         context: Context,
-        openTitles: List<String>,
-        hasActiveTemplates: Boolean
+        notificationId: Int,
+        title: String,
+        body: String,
+        expanded: String
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
@@ -115,33 +152,10 @@ class TaskReminderWorker @AssistedInject constructor(
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            NOTIFICATION_ID,
+            notificationId,
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
-        val (title, body, expanded) = when {
-            openTitles.size == 1 -> Triple(
-                "Today's Focus Ritual",
-                openTitles.first(),
-                openTitles.first()
-            )
-            openTitles.isNotEmpty() -> Triple(
-                "Today's Focus Rituals (${openTitles.size})",
-                openTitles.take(3).joinToString(" • "),
-                openTitles.joinToString("\n") { "• $it" }
-            )
-            hasActiveTemplates -> Triple(
-                "Daily Focus Rituals",
-                "All today's rituals are done — tap to review.",
-                "All today's rituals are done — tap to review."
-            )
-            else -> Triple(
-                "Daily Focus Rituals",
-                "Tap to add your first daily focus ritual.",
-                "Tap to add your first daily focus ritual."
-            )
-        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.life_os_logo)
@@ -154,7 +168,7 @@ class TaskReminderWorker @AssistedInject constructor(
             .build()
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
         }
     }
 
@@ -165,14 +179,16 @@ class TaskReminderWorker @AssistedInject constructor(
             "Daily Focus Rituals",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Scheduled reminders for your recurring daily task templates"
+            description = "Personalized reminders for each recurring daily task ritual"
         }
         manager?.createNotificationChannel(channel)
     }
 
     companion object {
         const val CHANNEL_ID = "lifeos_task_rituals"
-        const val NOTIFICATION_ID = 4102
+        const val KEY_TEMPLATE_ID = "extra_task_template_id"
+        private const val FOREGROUND_NOTIFICATION_ID = 4102
+        private const val TASK_NOTIFICATION_BASE_ID = 4200
     }
 }
 
@@ -180,28 +196,57 @@ class TaskReminderWorker @AssistedInject constructor(
 class TaskReminderScheduler @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    fun scheduleDaily(
-        enabled: Boolean,
-        hour: Int,
-        minute: Int,
+    fun scheduleTemplate(
+        template: TaskTemplateEntity,
         forceNextDay: Boolean = false
     ) {
-        // Cancel any legacy delayed WorkManager job from earlier builds
-        WorkManager.getInstance(context).cancelUniqueWork(LEGACY_WORK_NAME)
-
+        if (template.id <= 0L) return
+        val enabled = template.reminderEnabled && !template.archived
         ExactAlarmHelper.scheduleDailyAlarm(
             context = context,
-            reminderType = ReminderAlarmReceiver.TYPE_TASK,
-            requestCode = ALARM_REQUEST_CODE,
+            reminderType = "${ReminderAlarmReceiver.TYPE_TASK_PREFIX}${template.id}",
+            requestCode = requestCodeFor(template.id),
             enabled = enabled,
-            hour24 = hour,
-            minute = minute,
+            hour24 = template.reminderHour,
+            minute = template.reminderMinute,
             forceNextDay = forceNextDay
         )
     }
 
+    fun cancelTemplate(templateId: Long) {
+        if (templateId <= 0L) return
+        ExactAlarmHelper.scheduleDailyAlarm(
+            context = context,
+            reminderType = "${ReminderAlarmReceiver.TYPE_TASK_PREFIX}$templateId",
+            requestCode = requestCodeFor(templateId),
+            enabled = false,
+            hour24 = 8,
+            minute = 0
+        )
+    }
+
+    fun syncAllTemplates(templates: List<TaskTemplateEntity>) {
+        // Cancel legacy global alarm/work if present
+        WorkManager.getInstance(context).cancelUniqueWork(LEGACY_WORK_NAME)
+        ExactAlarmHelper.scheduleDailyAlarm(
+            context = context,
+            reminderType = ReminderAlarmReceiver.TYPE_TASK,
+            requestCode = LEGACY_ALARM_REQUEST_CODE,
+            enabled = false,
+            hour24 = 8,
+            minute = 0
+        )
+
+        for (template in templates) {
+            scheduleTemplate(template)
+        }
+    }
+
+    private fun requestCodeFor(templateId: Long): Int =
+        60_000 + (templateId % 30_000L).toInt()
+
     companion object {
         private const val LEGACY_WORK_NAME = "lifeos_daily_task_reminder"
-        private const val ALARM_REQUEST_CODE = 5102
+        private const val LEGACY_ALARM_REQUEST_CODE = 5102
     }
 }

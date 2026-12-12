@@ -4,8 +4,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,16 +19,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,16 +47,29 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.lifeos.ui.screen.WeeklyBarDayItem
 import app.lifeos.ui.theme.LifeOsColors
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -177,6 +198,23 @@ fun ObsidianSplineChart(
         days.indexOfFirst { it.localDate == selectedDate }.takeIf { it >= 0 } ?: (days.size - 1)
     }
 
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val latestDays by rememberUpdatedState(days)
+    val latestOnSelectDate by rememberUpdatedState(onSelectDate)
+    var isScrubbing by remember { mutableStateOf(false) }
+    var chartSizePx by remember { mutableStateOf(IntSize.Zero) }
+    var tooltipSizePx by remember { mutableStateOf(IntSize.Zero) }
+
+    val animIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat().coerceIn(0f, (days.size - 1).coerceAtLeast(0).toFloat()),
+        animationSpec = tween(
+            durationMillis = if (isScrubbing) 55 else 170,
+            easing = FastOutSlowInEasing
+        ),
+        label = "splineScrubIndex"
+    )
+
     val dashedEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f) }
     val gridColor = LifeOsColors.HairlineBorder
 
@@ -191,18 +229,63 @@ fun ObsidianSplineChart(
                 modifier = Modifier
                     .weight(1f)
                     .height(chartHeight)
-                    .pointerInput(days) {
+                    .onSizeChanged { chartSizePx = it }
+                    .pointerInput(Unit) {
                         detectTapGestures { offset ->
-                            if (days.size <= 1) {
-                                days.firstOrNull()?.let { onSelectDate(it.localDate) }
-                                return@detectTapGestures
-                            }
-                            val padX = 12.dp.toPx()
-                            val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-                            val relX = ((offset.x - padX) / usableW).coerceIn(0f, 1f)
-                            val idx = (relX * (days.size - 1) + 0.5f).toInt().coerceIn(0, days.lastIndex)
-                            onSelectDate(days[idx].localDate)
+                            val currentDays = latestDays
+                            if (currentDays.isEmpty()) return@detectTapGestures
+                            val idx = resolveSplineIndexForX(
+                                xPx = offset.x,
+                                widthPx = size.width,
+                                count = currentDays.size,
+                                padXPx = 12.dp.toPx()
+                            )
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnSelectDate(currentDays[idx].localDate)
                         }
+                    }
+                    .pointerInput(Unit) {
+                        var lastIdx = -1
+                        detectHorizontalDragGestures(
+                            onDragStart = { startOffset ->
+                                val currentDays = latestDays
+                                if (currentDays.isEmpty()) return@detectHorizontalDragGestures
+                                isScrubbing = true
+                                val idx = resolveSplineIndexForX(
+                                    xPx = startOffset.x,
+                                    widthPx = size.width,
+                                    count = currentDays.size,
+                                    padXPx = 12.dp.toPx()
+                                )
+                                lastIdx = idx
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnSelectDate(currentDays[idx].localDate)
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                val currentDays = latestDays
+                                if (currentDays.isEmpty()) return@detectHorizontalDragGestures
+                                change.consume()
+                                val idx = resolveSplineIndexForX(
+                                    xPx = change.position.x,
+                                    widthPx = size.width,
+                                    count = currentDays.size,
+                                    padXPx = 12.dp.toPx()
+                                )
+                                if (idx != lastIdx) {
+                                    lastIdx = idx
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestOnSelectDate(currentDays[idx].localDate)
+                                }
+                            },
+                            onDragEnd = {
+                                isScrubbing = false
+                                lastIdx = -1
+                            },
+                            onDragCancel = {
+                                isScrubbing = false
+                                lastIdx = -1
+                            }
+                        )
                     }
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -294,35 +377,51 @@ fun ObsidianSplineChart(
                         )
                     }
 
-                    // Active point indicator
-                    if (points.isNotEmpty() && reveal.value > 0.85f) {
-                        val selectedPt = points[selectedIndex]
+                    // Active point indicator interpolated directly along the cubic Bezier curve
+                    if (points.isNotEmpty() && (reveal.value > 0.85f || isScrubbing)) {
+                        val clampedIdx = animIndex.coerceIn(0f, points.lastIndex.toFloat())
+                        val baseIdx = floor(clampedIdx).toInt().coerceIn(0, points.lastIndex)
+                        val nextIdx = (baseIdx + 1).coerceAtMost(points.lastIndex)
+                        val t = (clampedIdx - baseIdx).coerceIn(0f, 1f)
+                        val selectedPt = if (baseIdx == nextIdx || t <= 0.0001f) {
+                            points[baseIdx]
+                        } else {
+                            val p0 = points[baseIdx]
+                            val p1 = points[nextIdx]
+                            val controlX = (p0.x + p1.x) / 2f
+                            val u = 1f - t
+                            val u2 = u * u
+                            val t2 = t * t
+                            val bx = u2 * u * p0.x + 3f * u2 * t * controlX + 3f * u * t2 * controlX + t2 * t * p1.x
+                            val by = u2 * u * p0.y + 3f * u2 * t * p0.y + 3f * u * t2 * p1.y + t2 * t * p1.y
+                            Offset(bx, by)
+                        }
                         drawLine(
-                            color = lineEndColor.copy(alpha = 0.35f),
+                            color = lineEndColor.copy(alpha = if (isScrubbing) 0.58f else 0.35f),
                             start = Offset(selectedPt.x, padTop),
                             end = Offset(selectedPt.x, padTop + usableH),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dashedEffect
+                            strokeWidth = if (isScrubbing) 1.5.dp.toPx() else 1.dp.toPx(),
+                            pathEffect = if (isScrubbing) null else dashedEffect
                         )
                         drawCircle(
-                            color = lineEndColor.copy(alpha = 0.24f),
-                            radius = 9.dp.toPx(),
+                            color = lineEndColor.copy(alpha = if (isScrubbing) 0.32f else 0.24f),
+                            radius = (if (isScrubbing) 12.dp else 9.dp).toPx(),
                             center = selectedPt
                         )
                         drawCircle(
                             color = lineEndColor,
-                            radius = 4.5.dp.toPx(),
+                            radius = (if (isScrubbing) 5.5.dp else 4.5.dp).toPx(),
                             center = selectedPt
                         )
                         drawCircle(
                             color = Color.White,
-                            radius = 2.dp.toPx(),
+                            radius = (if (isScrubbing) 2.5.dp else 2.dp).toPx(),
                             center = selectedPt
                         )
                     }
                 }
 
-                if (!targetLabel.isNullOrBlank()) {
+                if (!targetLabel.isNullOrBlank() && !isScrubbing) {
                     Text(
                         text = targetLabel,
                         style = MaterialTheme.typography.labelSmall,
@@ -331,6 +430,50 @@ fun ObsidianSplineChart(
                             .align(Alignment.TopEnd)
                             .padding(end = 12.dp, top = 2.dp)
                     )
+                }
+
+                if (showDayLabels) {
+                    val activeItem = days.getOrNull(selectedIndex)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isScrubbing && activeItem != null && chartSizePx.width > 0,
+                        enter = fadeIn(tween(90)),
+                        exit = fadeOut(tween(140)),
+                        modifier = Modifier.align(Alignment.TopStart)
+                    ) {
+                        if (activeItem != null) {
+                            val padXPx = with(density) { 12.dp.toPx() }
+                            val usableW = (chartSizePx.width - padXPx * 2f).coerceAtLeast(1f)
+                            val clampedIdx = animIndex.coerceIn(0f, (days.size - 1).coerceAtLeast(0).toFloat())
+                            val anchorX = if (days.size <= 1) {
+                                padXPx + usableW / 2f
+                            } else {
+                                padXPx + (clampedIdx / (days.size - 1).toFloat()) * usableW
+                            }
+                            val maxOffset = (chartSizePx.width - tooltipSizePx.width - 8).coerceAtLeast(8)
+                            val pillX = (anchorX - tooltipSizePx.width / 2f).roundToInt().coerceIn(8, maxOffset)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = LifeOsColors.SurfaceElevated.copy(alpha = 0.96f),
+                                border = BorderStroke(1.dp, lineEndColor.copy(alpha = 0.65f)),
+                                shadowElevation = 6.dp,
+                                modifier = Modifier
+                                    .onSizeChanged { tooltipSizePx = it }
+                                    .offset { IntOffset(x = pillX, y = 2) }
+                            ) {
+                                Text(
+                                    text = "${formatSplineTooltipDate(activeItem.localDate)}  ·  ${formatSplineTooltipDuration(activeItem.durationMs)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum",
+                                        fontSize = 11.sp
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = LifeOsColors.TextPrimary,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -494,5 +637,44 @@ private fun formatSplineAxisLabel(durationMs: Long): String {
         hours > 0L -> "${hours}.5h"
         totalMinutes > 0L -> "${totalMinutes}m"
         else -> "0"
+    }
+}
+
+private fun resolveSplineIndexForX(
+    xPx: Float,
+    widthPx: Int,
+    count: Int,
+    padXPx: Float
+): Int {
+    if (count <= 1) return 0
+    val usableW = (widthPx - padXPx * 2f).coerceAtLeast(1f)
+    val relX = ((xPx - padXPx) / usableW).coerceIn(0f, 1f)
+    return (relX * (count - 1) + 0.5f).toInt().coerceIn(0, count - 1)
+}
+
+private val SPLINE_DAY_TOOLTIP_FMT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MM/dd", Locale.US)
+
+private val SPLINE_MONTH_TOOLTIP_FMT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM ''yy", Locale.US)
+
+private fun formatSplineTooltipDate(localDate: String): String {
+    return runCatching {
+        if (localDate.length == 7) {
+            YearMonth.parse(localDate).format(SPLINE_MONTH_TOOLTIP_FMT)
+        } else {
+            LocalDate.parse(localDate).format(SPLINE_DAY_TOOLTIP_FMT)
+        }
+    }.getOrDefault(localDate)
+}
+
+private fun formatSplineTooltipDuration(durationMs: Long): String {
+    val totalMinutes = (durationMs / 60_000L).coerceAtLeast(0L)
+    val hours = totalMinutes / 60L
+    val mins = totalMinutes % 60L
+    return when {
+        hours > 0L && mins > 0L -> "${hours}h ${mins}m"
+        hours > 0L -> "${hours}h 00m"
+        else -> "${mins}m"
     }
 }

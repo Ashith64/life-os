@@ -59,6 +59,6 @@ abstract class LifeOsDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "life_os.db"
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
     }
 }

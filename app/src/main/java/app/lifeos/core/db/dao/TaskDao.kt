@@ -21,6 +21,9 @@ interface TaskDao {
     @Query("SELECT * FROM task_templates ORDER BY sort_order ASC, id ASC")
     suspend fun getAllTemplates(): List<TaskTemplateEntity>
 
+    @Query("SELECT * FROM task_templates WHERE id = :id LIMIT 1")
+    suspend fun getTemplateById(id: Long): TaskTemplateEntity?
+
     @Query("SELECT COALESCE(MAX(sort_order), -1) FROM task_templates")
     suspend fun getMaxTemplateSortOrder(): Int
 

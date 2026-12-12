@@ -88,6 +88,21 @@ class JournalRepository @Inject constructor(
         }
     }
 
+    suspend fun reorderQuestions(orderedIds: List<Long>) {
+        if (orderedIds.isEmpty()) return
+        database.withTransaction {
+            val active = journalDao.getAllQuestions().filter { it.active }
+            val byId = active.associateBy { it.id }
+            val ordered = orderedIds.mapNotNull { byId[it] }
+            val remaining = active.filter { it.id !in orderedIds }
+            val combined = ordered + remaining
+            val updated = combined.mapIndexed { idx, q -> q.copy(sortOrder = idx) }
+            if (updated.isNotEmpty()) {
+                journalDao.updateQuestions(updated)
+            }
+        }
+    }
+
     /**
      * Ensures a `journal_entries` row exists for [localDate] so attachments can be linked
      * before the user taps Save on their text answers.

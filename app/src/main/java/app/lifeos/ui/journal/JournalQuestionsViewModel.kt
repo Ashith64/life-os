@@ -73,4 +73,10 @@ class JournalQuestionsViewModel @Inject constructor(
             journalRepository.moveQuestion(questionId, moveUp)
         }
     }
+
+    fun reorderQuestions(orderedIds: List<Long>) {
+        viewModelScope.launch {
+            journalRepository.reorderQuestions(orderedIds)
+        }
+    }
 }

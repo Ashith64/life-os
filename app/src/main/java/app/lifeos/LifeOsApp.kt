@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import app.lifeos.collectors.sleep.SleepApiRegistrar
 import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.core.tasks.TaskRepository
 import app.lifeos.features.journal.JournalReminderScheduler
 import app.lifeos.features.tasks.TaskReminderScheduler
 import app.lifeos.sync.DriveSyncScheduler
@@ -39,6 +40,9 @@ class LifeOsApp : Application(), Configuration.Provider {
     lateinit var taskReminderScheduler: TaskReminderScheduler
 
     @Inject
+    lateinit var taskRepository: TaskRepository
+
+    @Inject
     lateinit var journalReminderScheduler: JournalReminderScheduler
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -56,11 +60,8 @@ class LifeOsApp : Application(), Configuration.Provider {
         driveSyncScheduler.ensureScheduledIfConnected()
         appScope.launch {
             val prefs = userPreferencesRepository.preferences.first()
-            taskReminderScheduler.scheduleDaily(
-                enabled = prefs.taskReminderEnabled,
-                hour = prefs.taskReminderHour,
-                minute = prefs.taskReminderMinute
-            )
+            val templates = taskRepository.observeAllTemplates().first()
+            taskReminderScheduler.syncAllTemplates(templates)
             journalReminderScheduler.scheduleDaily(
                 enabled = prefs.journalReminderEnabled,
                 hour = prefs.journalReminderHour,

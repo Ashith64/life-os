@@ -47,6 +47,20 @@ object DatabaseModule {
         }
     }
 
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `task_templates` ADD COLUMN `reminder_enabled` INTEGER NOT NULL DEFAULT 0"
+            )
+            db.execSQL(
+                "ALTER TABLE `task_templates` ADD COLUMN `reminder_hour` INTEGER NOT NULL DEFAULT 8"
+            )
+            db.execSQL(
+                "ALTER TABLE `task_templates` ADD COLUMN `reminder_minute` INTEGER NOT NULL DEFAULT 0"
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideLifeOsDatabase(
@@ -58,7 +72,7 @@ object DatabaseModule {
             LifeOsDatabase::class.java,
             LifeOsDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
 

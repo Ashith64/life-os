@@ -1,12 +1,8 @@
 package app.lifeos.ui.tasks
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,9 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Schedule
@@ -57,40 +51,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.lifeos.core.db.entity.TaskTemplateEntity
 import app.lifeos.core.tasks.TaskRecurrence
-import java.util.Locale
+import app.lifeos.ui.components.DraggableOrderColumn
+import app.lifeos.ui.components.SlidingTimePickerDialog
+import app.lifeos.ui.components.format24hAndAmPm
+import app.lifeos.ui.theme.LifeOsColors
 
-private val RitualBg = Color(0xFF000000)
-private val RitualCard = Color(0xFF0A0C10)
-private val RitualCardBorder = Color(0xFF191E29)
-private val RitualMint = Color(0xFF10B981)
-private val RitualBlue = Color(0xFF38BDF8)
-private val RitualTextPrimary = Color(0xFFF3F4F6)
-private val RitualTextSecondary = Color(0xFF9CA3AF)
+private val RitualBg = LifeOsColors.Canvas
+private val RitualCard = LifeOsColors.SurfaceCard
+private val RitualCardBorder = LifeOsColors.HairlineBorder
+private val RitualMint = LifeOsColors.Emerald
+private val RitualBlue = LifeOsColors.Cyan
+private val RitualTextPrimary = LifeOsColors.TextPrimary
+private val RitualTextSecondary = LifeOsColors.TextSecondary
 private val RitualTextMuted = Color(0xFF6B7280)
 
 @Composable
 fun TaskTemplatesScreen(
     uiState: TaskTemplatesUiState,
-    onCreateTemplate: (String, String) -> Unit,
-    onUpdateTemplate: (TaskTemplateEntity, String, String) -> Unit,
+    onCreateTemplate: (String, String, Boolean, Int, Int) -> Unit,
+    onUpdateTemplate: (TaskTemplateEntity, String, String, Boolean, Int, Int) -> Unit,
+    onSetTemplateReminder: (TaskTemplateEntity, Boolean, Int, Int) -> Unit,
     onSetArchived: (TaskTemplateEntity, Boolean) -> Unit,
-    onMoveTemplate: (Long, Boolean) -> Unit,
+    onReorderTemplates: (List<Long>) -> Unit,
     onToggleShowArchived: (Boolean) -> Unit,
-    onToggleReminder: (Boolean) -> Unit,
-    onSelectReminderTime: (Int, Int) -> Unit,
     onBack: () -> Unit
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingTemplate by remember { mutableStateOf<TaskTemplateEntity?>(null) }
-    var showTimeDialog by remember { mutableStateOf(false) }
+    var reminderPickerTemplate by remember { mutableStateOf<TaskTemplateEntity?>(null) }
 
     Column(
         modifier = Modifier
@@ -137,7 +133,7 @@ fun TaskTemplatesScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Daily & weekday recurring focus",
+                        text = "Drag handle to reorder • Per-task alarms",
                         color = RitualTextMuted,
                         fontSize = 12.sp
                     )
@@ -146,8 +142,8 @@ fun TaskTemplatesScreen(
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = RitualMint.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, RitualMint.copy(alpha = 0.35f)),
+                color = RitualBlue.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, RitualBlue.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
                     .clickable { showCreateDialog = true }
@@ -160,12 +156,12 @@ fun TaskTemplatesScreen(
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "New ritual",
-                        tint = RitualMint,
+                        tint = RitualBlue,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "New",
-                        color = RitualMint,
+                        color = RitualBlue,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -178,22 +174,11 @@ fun TaskTemplatesScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Daily Reminder Hero Card
-            item(key = "daily_reminder_schedule") {
-                DailyReminderScheduleCard(
-                    enabled = uiState.taskReminderEnabled,
-                    hour = uiState.taskReminderHour,
-                    minute = uiState.taskReminderMinute,
-                    onToggle = onToggleReminder,
-                    onOpenTimePicker = { showTimeDialog = true }
-                )
-            }
-
             item(key = "hdr_active") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 2.dp),
+                        .padding(top = 4.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -206,7 +191,7 @@ fun TaskTemplatesScreen(
                     )
                     Text(
                         text = "${uiState.activeTemplates.size}",
-                        color = RitualMint,
+                        color = RitualBlue,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         style = TextStyle(fontFeatureSettings = "tnum")
@@ -233,7 +218,7 @@ fun TaskTemplatesScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Tap + New to create habits that automatically appear each morning.",
+                                text = "Tap + New to create recurring tasks with custom reminder times.",
                                 color = RitualTextSecondary,
                                 fontSize = 13.sp
                             )
@@ -241,19 +226,22 @@ fun TaskTemplatesScreen(
                     }
                 }
             } else {
-                itemsIndexed(
-                    items = uiState.activeTemplates,
-                    key = { _, item -> item.id }
-                ) { index, template ->
-                    RitualTemplateRowCard(
-                        template = template,
-                        canMoveUp = index > 0,
-                        canMoveDown = index < uiState.activeTemplates.lastIndex,
-                        onEdit = { editingTemplate = template },
-                        onMoveUp = { onMoveTemplate(template.id, true) },
-                        onMoveDown = { onMoveTemplate(template.id, false) },
-                        onToggleArchive = { onSetArchived(template, true) }
-                    )
+                item(key = "active_draggable_list") {
+                    DraggableOrderColumn(
+                        items = uiState.activeTemplates,
+                        itemKey = { it.id },
+                        onReorder = onReorderTemplates,
+                        spacing = 10.dp
+                    ) { template, isDragging, dragHandleModifier ->
+                        RitualTemplateRowCard(
+                            template = template,
+                            isDragging = isDragging,
+                            dragHandleModifier = dragHandleModifier,
+                            onEdit = { editingTemplate = template },
+                            onClickReminder = { reminderPickerTemplate = template },
+                            onToggleArchive = { onSetArchived(template, true) }
+                        )
+                    }
                 }
             }
 
@@ -290,11 +278,10 @@ fun TaskTemplatesScreen(
                     ) { _, template ->
                         RitualTemplateRowCard(
                             template = template,
-                            canMoveUp = false,
-                            canMoveDown = false,
+                            isDragging = false,
+                            dragHandleModifier = Modifier,
                             onEdit = { editingTemplate = template },
-                            onMoveUp = {},
-                            onMoveDown = {},
+                            onClickReminder = {},
                             onToggleArchive = { onSetArchived(template, false) }
                         )
                     }
@@ -312,9 +299,12 @@ fun TaskTemplatesScreen(
             dialogTitle = "New Daily Ritual",
             initialTitle = "",
             initialRecurrence = TaskRecurrence.DAILY,
+            initialReminderEnabled = true,
+            initialReminderHour = 8,
+            initialReminderMinute = 0,
             onDismiss = { showCreateDialog = false },
-            onSave = { title, recurrence ->
-                onCreateTemplate(title, recurrence)
+            onSave = { title, recurrence, remEnabled, remHour, remMin ->
+                onCreateTemplate(title, recurrence, remEnabled, remHour, remMin)
                 showCreateDialog = false
             }
         )
@@ -326,217 +316,94 @@ fun TaskTemplatesScreen(
             dialogTitle = "Edit Ritual",
             initialTitle = currentEdit.title,
             initialRecurrence = currentEdit.recurrence,
+            initialReminderEnabled = currentEdit.reminderEnabled,
+            initialReminderHour = currentEdit.reminderHour,
+            initialReminderMinute = currentEdit.reminderMinute,
             onDismiss = { editingTemplate = null },
-            onSave = { title, recurrence ->
-                onUpdateTemplate(currentEdit, title, recurrence)
+            onSave = { title, recurrence, remEnabled, remHour, remMin ->
+                onUpdateTemplate(currentEdit, title, recurrence, remEnabled, remHour, remMin)
                 editingTemplate = null
             }
         )
     }
 
-    if (showTimeDialog) {
-        app.lifeos.ui.components.SlidingTimePickerDialog(
-            title = "Daily Ritual Reminder",
-            accentColor = RitualMint,
-            initialHour = uiState.taskReminderHour,
-            initialMinute = uiState.taskReminderMinute,
-            showEnableSwitch = false,
-            initialEnabled = true,
-            onDismiss = { showTimeDialog = false },
-            onConfirm = { _, h, m ->
-                onSelectReminderTime(h, m)
-                showTimeDialog = false
+    val pickerTarget = reminderPickerTemplate
+    if (pickerTarget != null) {
+        SlidingTimePickerDialog(
+            title = pickerTarget.title,
+            accentColor = RitualBlue,
+            initialHour = pickerTarget.reminderHour,
+            initialMinute = pickerTarget.reminderMinute,
+            showEnableSwitch = true,
+            initialEnabled = pickerTarget.reminderEnabled,
+            onDismiss = { reminderPickerTemplate = null },
+            onConfirm = { enabled, hour, minute ->
+                onSetTemplateReminder(pickerTarget, enabled, hour, minute)
+                reminderPickerTemplate = null
             }
         )
-    }
-}
-
-@Composable
-private fun DailyReminderScheduleCard(
-    enabled: Boolean,
-    hour: Int,
-    minute: Int,
-    onToggle: (Boolean) -> Unit,
-    onOpenTimePicker: () -> Unit
-) {
-    val formattedTime = formatTimeAmPm(hour, minute)
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = RitualCard,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (enabled) RitualMint.copy(alpha = 0.28f) else RitualCardBorder
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (enabled) RitualMint.copy(alpha = 0.14f) else Color(0xFF141822),
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (enabled) {
-                                    Icons.Rounded.NotificationsActive
-                                } else {
-                                    Icons.Rounded.NotificationsOff
-                                },
-                                contentDescription = null,
-                                tint = if (enabled) RitualMint else RitualTextMuted,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Daily Reminder",
-                            color = RitualTextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (enabled) {
-                                "$formattedTime daily ritual nudge"
-                            } else {
-                                "Notifications paused"
-                            },
-                            color = if (enabled) RitualTextSecondary else RitualTextMuted,
-                            fontSize = 12.sp,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    }
-                }
-
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onToggle,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.Black,
-                        checkedTrackColor = RitualMint,
-                        uncheckedThumbColor = RitualTextSecondary,
-                        uncheckedTrackColor = Color(0xFF161B26),
-                        uncheckedBorderColor = RitualCardBorder
-                    )
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Trigger time",
-                    color = RitualTextSecondary,
-                    fontSize = 13.sp
-                )
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF111622),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (enabled) RitualMint.copy(alpha = 0.35f) else RitualCardBorder
-                    ),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenTimePicker)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Schedule,
-                            contentDescription = "Choose reminder time",
-                            tint = if (enabled) RitualMint else RitualTextSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = formattedTime,
-                            color = if (enabled) RitualMint else RitualTextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
 @Composable
 private fun RitualTemplateRowCard(
     template: TaskTemplateEntity,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
+    isDragging: Boolean,
+    dragHandleModifier: Modifier,
     onEdit: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
+    onClickReminder: () -> Unit,
     onToggleArchive: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.985f else 1f,
-        animationSpec = tween(durationMillis = 120),
-        label = "ritual_card_scale"
-    )
     val isDaily = template.recurrence == TaskRecurrence.DAILY
     val accent = if (isDaily) RitualMint else RitualBlue
+    val timeLabel = format24hAndAmPm(template.reminderHour, template.reminderMinute).first
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = RitualCard,
-        border = BorderStroke(1.dp, RitualCardBorder),
+        color = if (isDragging) Color(0xFF101521) else RitualCard,
+        border = BorderStroke(
+            width = if (isDragging) 1.5.dp else 1.dp,
+            color = if (isDragging) RitualBlue else RitualCardBorder
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
             .clip(RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onEdit
-            )
+            .clickable(onClick = onEdit)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (!template.archived) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = dragHandleModifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DragHandle,
+                        contentDescription = "Drag to reorder",
+                        tint = if (isDragging) RitualBlue else RitualTextMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .height(26.dp)
+                    .height(28.dp)
                     .background(
                         color = if (template.archived) RitualTextMuted else accent,
                         shape = CircleShape
                     )
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -546,7 +413,9 @@ private fun RitualTemplateRowCard(
                     text = template.title,
                     color = if (template.archived) RitualTextMuted else RitualTextPrimary,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (isDaily) "Daily" else "Weekdays",
@@ -557,42 +426,50 @@ private fun RitualTemplateRowCard(
             }
 
             if (!template.archived) {
-                IconButton(
-                    onClick = onMoveUp,
-                    enabled = canMoveUp,
-                    modifier = Modifier.size(32.dp)
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (template.reminderEnabled) {
+                        RitualBlue.copy(alpha = 0.14f)
+                    } else {
+                        Color(0xFF121621)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (template.reminderEnabled) {
+                            RitualBlue.copy(alpha = 0.42f)
+                        } else {
+                            RitualCardBorder
+                        }
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onClickReminder)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowUp,
-                        contentDescription = "Move up",
-                        tint = if (canMoveUp) RitualTextSecondary else Color(0xFF2B3140),
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (template.reminderEnabled) {
+                                Icons.Rounded.NotificationsActive
+                            } else {
+                                Icons.Rounded.NotificationsOff
+                            },
+                            contentDescription = "Set task reminder",
+                            tint = if (template.reminderEnabled) RitualBlue else RitualTextMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (template.reminderEnabled) timeLabel else "Off",
+                            color = if (template.reminderEnabled) RitualBlue else RitualTextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = onMoveDown,
-                    enabled = canMoveDown,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Move down",
-                        tint = if (canMoveDown) RitualTextSecondary else Color(0xFF2B3140),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = onEdit,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Edit",
-                    tint = RitualTextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
+                Spacer(modifier = Modifier.width(4.dp))
             }
 
             IconButton(
@@ -619,11 +496,18 @@ private fun RitualEditorDialog(
     dialogTitle: String,
     initialTitle: String,
     initialRecurrence: String,
+    initialReminderEnabled: Boolean,
+    initialReminderHour: Int,
+    initialReminderMinute: Int,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
+    onSave: (String, String, Boolean, Int, Int) -> Unit
 ) {
     var title by remember(initialTitle) { mutableStateOf(initialTitle) }
     var recurrence by remember(initialRecurrence) { mutableStateOf(initialRecurrence) }
+    var reminderEnabled by remember(initialReminderEnabled) { mutableStateOf(initialReminderEnabled) }
+    var reminderHour by remember(initialReminderHour) { mutableIntStateOf(initialReminderHour) }
+    var reminderMinute by remember(initialReminderMinute) { mutableIntStateOf(initialReminderMinute) }
+    var showInnerTimePicker by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -661,9 +545,9 @@ private fun RitualEditorDialog(
                         unfocusedTextColor = RitualTextPrimary,
                         focusedContainerColor = Color(0xFF0E131D),
                         unfocusedContainerColor = Color(0xFF0E131D),
-                        focusedBorderColor = RitualMint,
+                        focusedBorderColor = RitualBlue,
                         unfocusedBorderColor = RitualCardBorder,
-                        cursorColor = RitualMint
+                        cursorColor = RitualBlue
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -697,6 +581,69 @@ private fun RitualEditorDialog(
                     }
                 }
 
+                // Per-task Reminder Row inside Editor
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF0E131D),
+                    border = BorderStroke(1.dp, RitualCardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { showInnerTimePicker = true },
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Reminder",
+                                color = RitualTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = if (reminderEnabled) RitualBlue else RitualTextMuted,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (reminderEnabled) {
+                                        format24hAndAmPm(reminderHour, reminderMinute).first
+                                    } else {
+                                        "Tap to set time"
+                                    },
+                                    color = if (reminderEnabled) RitualBlue else RitualTextMuted,
+                                    fontSize = 12.sp,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                        }
+
+                        Switch(
+                            checked = reminderEnabled,
+                            onCheckedChange = { reminderEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = RitualBlue,
+                                uncheckedThumbColor = RitualTextSecondary,
+                                uncheckedTrackColor = Color(0xFF161B26),
+                                uncheckedBorderColor = RitualCardBorder
+                            )
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -707,11 +654,13 @@ private fun RitualEditorDialog(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
-                        onClick = { onSave(title, recurrence) },
+                        onClick = {
+                            onSave(title, recurrence, reminderEnabled, reminderHour, reminderMinute)
+                        },
                         enabled = title.trim().isNotEmpty(),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = RitualMint,
+                            containerColor = RitualBlue,
                             contentColor = Color.Black,
                             disabledContainerColor = Color(0xFF1A2230),
                             disabledContentColor = RitualTextMuted
@@ -725,6 +674,24 @@ private fun RitualEditorDialog(
                 }
             }
         }
+    }
+
+    if (showInnerTimePicker) {
+        SlidingTimePickerDialog(
+            title = "Ritual Reminder",
+            accentColor = RitualBlue,
+            initialHour = reminderHour,
+            initialMinute = reminderMinute,
+            showEnableSwitch = false,
+            initialEnabled = true,
+            onDismiss = { showInnerTimePicker = false },
+            onConfirm = { _, h, m ->
+                reminderEnabled = true
+                reminderHour = h
+                reminderMinute = m
+                showInnerTimePicker = false
+            }
+        )
     }
 }
 
@@ -756,15 +723,4 @@ private fun RecurrenceOptionPill(
             )
         }
     }
-}
-
-private fun formatTimeAmPm(hour24: Int, minute: Int): String {
-    val cleanH = hour24.coerceIn(0, 23)
-    val cleanM = minute.coerceIn(0, 59)
-    val amPm = if (cleanH < 12) "AM" else "PM"
-    val hour12 = when (val mod = cleanH % 12) {
-        0 -> 12
-        else -> mod
-    }
-    return String.format(Locale.US, "%d:%02d %s", hour12, cleanM, amPm)
 }

@@ -285,17 +285,16 @@ fun LifeOsAppShell(
                 val templatesState by templatesViewModel.uiState.collectAsStateWithLifecycle()
                 TaskTemplatesScreen(
                     uiState = templatesState,
-                    onCreateTemplate = { title, recurrence ->
-                        templatesViewModel.createTemplate(title, recurrence)
+                    onCreateTemplate = { title, recurrence, remEnabled, remHour, remMin ->
+                        templatesViewModel.createTemplate(title, recurrence, remEnabled, remHour, remMin)
                     },
-                    onUpdateTemplate = { template, title, recurrence ->
-                        templatesViewModel.updateTemplate(template, title, recurrence)
+                    onUpdateTemplate = { template, title, recurrence, remEnabled, remHour, remMin ->
+                        templatesViewModel.updateTemplate(template, title, recurrence, remEnabled, remHour, remMin)
                     },
+                    onSetTemplateReminder = templatesViewModel::setTemplateReminder,
                     onSetArchived = templatesViewModel::setArchived,
-                    onMoveTemplate = templatesViewModel::moveTemplate,
+                    onReorderTemplates = templatesViewModel::reorderTemplates,
                     onToggleShowArchived = templatesViewModel::setShowArchived,
-                    onToggleReminder = templatesViewModel::setReminderEnabled,
-                    onSelectReminderTime = templatesViewModel::setReminderTime,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -307,7 +306,7 @@ fun LifeOsAppShell(
                     onCreateQuestion = questionsViewModel::createQuestion,
                     onUpdateQuestion = questionsViewModel::updateQuestion,
                     onSetActive = questionsViewModel::setActive,
-                    onMoveQuestion = questionsViewModel::moveQuestion,
+                    onReorderQuestions = questionsViewModel::reorderQuestions,
                     onToggleShowInactive = questionsViewModel::setShowInactive,
                     onBack = { navController.popBackStack() }
                 )

@@ -8,14 +8,14 @@ import java.io.File
 class DatabaseSchemaConfigTest {
 
     @Test
-    fun databaseConstants_matchV3Contract() {
+    fun databaseConstants_matchV4Contract() {
         assertEquals("life_os.db", LifeOsDatabase.DATABASE_NAME)
-        assertEquals(3, LifeOsDatabase.SCHEMA_VERSION)
+        assertEquals(4, LifeOsDatabase.SCHEMA_VERSION)
     }
 
     @Test
-    fun exportedV3SchemaJson_existsAndContainsAllElevenTablesAndQualityColumn() {
-        val schemaFile = File("schemas/app.lifeos.core.db.LifeOsDatabase/3.json")
+    fun exportedV4SchemaJson_existsAndContainsAllElevenTablesAndReminderColumns() {
+        val schemaFile = File("schemas/app.lifeos.core.db.LifeOsDatabase/4.json")
         assertTrue(
             "Expected Room exported schema at ${schemaFile.absolutePath}",
             schemaFile.exists()
@@ -23,8 +23,20 @@ class DatabaseSchemaConfigTest {
 
         val content = schemaFile.readText(Charsets.UTF_8)
         assertTrue(
-            "Exported v3 schema should contain sleep_nights.quality column",
+            "Exported v4 schema should contain sleep_nights.quality column",
             content.contains("\"columnName\": \"quality\"")
+        )
+        assertTrue(
+            "Exported v4 schema should contain task_templates.reminder_enabled column",
+            content.contains("\"columnName\": \"reminder_enabled\"")
+        )
+        assertTrue(
+            "Exported v4 schema should contain task_templates.reminder_hour column",
+            content.contains("\"columnName\": \"reminder_hour\"")
+        )
+        assertTrue(
+            "Exported v4 schema should contain task_templates.reminder_minute column",
+            content.contains("\"columnName\": \"reminder_minute\"")
         )
         val expectedTables = listOf(
             "events",

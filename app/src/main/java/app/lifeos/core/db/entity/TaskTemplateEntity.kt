@@ -20,5 +20,11 @@ data class TaskTemplateEntity(
     @ColumnInfo(name = "sort_order")
     val sortOrder: Int = 0,
     @ColumnInfo(name = "archived")
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    @ColumnInfo(name = "reminder_enabled")
+    val reminderEnabled: Boolean = false,
+    @ColumnInfo(name = "reminder_hour")
+    val reminderHour: Int = 8,
+    @ColumnInfo(name = "reminder_minute")
+    val reminderMinute: Int = 0
 )

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.core.tasks.TaskRepository
 import app.lifeos.features.journal.JournalReminderScheduler
 import app.lifeos.features.tasks.TaskReminderScheduler
 import app.lifeos.sync.DriveSyncScheduler
@@ -40,6 +41,9 @@ class SleepBootReceiver : BroadcastReceiver() {
     lateinit var taskReminderScheduler: TaskReminderScheduler
 
     @Inject
+    lateinit var taskRepository: TaskRepository
+
+    @Inject
     lateinit var journalReminderScheduler: JournalReminderScheduler
 
     override fun onReceive(context: Context, intent: Intent?) {
@@ -59,11 +63,8 @@ class SleepBootReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 val prefs = userPreferencesRepository.preferences.first()
-                taskReminderScheduler.scheduleDaily(
-                    enabled = prefs.taskReminderEnabled,
-                    hour = prefs.taskReminderHour,
-                    minute = prefs.taskReminderMinute
-                )
+                val templates = taskRepository.observeAllTemplates().first()
+                taskReminderScheduler.syncAllTemplates(templates)
                 journalReminderScheduler.scheduleDaily(
                     enabled = prefs.journalReminderEnabled,
                     hour = prefs.journalReminderHour,

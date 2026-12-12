@@ -18,7 +18,7 @@ This document is the single source of truth for the data model, day-file mirror,
 ## 2. Room Tables
 
 - **`events`**: append-only logs. Streams: `screen`, `app_session`, `web`, `battery`, `sleep_api`, `heartbeat`, `notif_count`, `steps`, `checkin`, `place`. Indexed on `(local_date, stream)` and `(stream, ts_utc)`.
-- **`task_templates`**: `title`, `recurrence` (`daily` or `weekdays`), `active_from`, `active_to`, `sort_order`, `archived` flag.
+- **`task_templates`**: `title`, `recurrence` (`daily` or `weekdays`), `active_from`, `active_to`, `sort_order`, `archived` flag, `reminder_enabled` flag, `reminder_hour` (`0..23`), `reminder_minute` (`0..59`).
 - **`task_instances`**: `date`, `template_id` (nullable for extras), `title` snapshot, `status` (`open`, `done`, `missed`, `done_late`), `completed_ts`, `origin_date`, `days_overdue`, `carry_over` flag, `is_extra`.
 - **`journal_questions`**: `text`, `sort_order`, `active` flag.
 - **`journal_entries`**: `local_date`, `answers` (JSON keyed by question id, with question text snapshot), `free_text`, `mood`.

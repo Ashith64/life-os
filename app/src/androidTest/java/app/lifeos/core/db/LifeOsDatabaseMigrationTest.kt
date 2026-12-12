@@ -3,6 +3,7 @@ package app.lifeos.core.db
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -71,6 +72,50 @@ class LifeOsDatabaseMigrationTest {
             true,
             app.lifeos.core.di.DatabaseModule.MIGRATION_1_2,
             app.lifeos.core.di.DatabaseModule.MIGRATION_2_3
+        ).use { db ->
+            assertTrue(db.isOpen)
+        }
+    }
+
+    @Test
+    fun migrate3To4_addsTaskReminderColumns() {
+        helper.createDatabase(TEST_DB, 3).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO task_templates (
+                    title, category, recurrence, active, sort_order, created_ts
+                ) VALUES ('Evening stretch', 'Health', 'DAILY', 1, 0, 1765470600000)
+                """.trimIndent()
+            )
+        }
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            4,
+            true,
+            app.lifeos.core.di.DatabaseModule.MIGRATION_3_4
+        ).use { db ->
+            assertTrue(db.isOpen)
+            db.query(
+                "SELECT reminder_enabled, reminder_hour, reminder_minute FROM task_templates WHERE title = 'Evening stretch'"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+                assertEquals(8, cursor.getInt(1))
+                assertEquals(0, cursor.getInt(2))
+            }
+        }
+    }
+
+    @Test
+    fun migrate1To4_succeeds() {
+        helper.createDatabase(TEST_DB, 1).close()
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            4,
+            true,
+            app.lifeos.core.di.DatabaseModule.MIGRATION_1_2,
+            app.lifeos.core.di.DatabaseModule.MIGRATION_2_3,
+            app.lifeos.core.di.DatabaseModule.MIGRATION_3_4
         ).use { db ->
             assertTrue(db.isOpen)
         }
