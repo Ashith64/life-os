@@ -8,6 +8,8 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +28,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,9 +74,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,12 +90,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.lifeos.core.db.entity.AttachmentEntity
@@ -100,6 +109,7 @@ import app.lifeos.ui.theme.pressScaleClickable
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -120,9 +130,11 @@ fun JournalScreen(
     onFilePicked: (uri: Uri, displayName: String?, mimeType: String?) -> Unit,
     onOpenAttachment: (AttachmentEntity, (Uri, String) -> Unit) -> Unit,
     onDeleteAttachment: (AttachmentEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onResolvePreviewFile: suspend (AttachmentEntity) -> File? = { uiState.previewFiles[it.id] }
 ) {
     val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
     var pendingDeleteAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var isRecordingAudio by remember { mutableStateOf(false) }
@@ -131,6 +143,9 @@ fun JournalScreen(
     var activeRecordingFile by remember { mutableStateOf<File?>(null) }
     var playingAttachmentId by remember { mutableStateOf<Long?>(null) }
     var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var audioProgress by remember { mutableFloatStateOf(0f) }
+    var activePhotoPreview by remember { mutableStateOf<File?>(null) }
+    var activeVideoPreview by remember { mutableStateOf<File?>(null) }
 
     var selectedTabId by rememberSaveable { mutableStateOf(-1L) }
     val questions = uiState.activeQuestions
@@ -209,35 +224,52 @@ fun JournalScreen(
     }
 
     fun toggleAudioPlayback(attachment: AttachmentEntity) {
-        val preview = uiState.previewFiles[attachment.id]
-        if (preview != null && preview.exists()) {
-            if (playingAttachmentId == attachment.id) {
-                runCatching { activePlayer?.stop() }
-                runCatching { activePlayer?.release() }
-                activePlayer = null
-                playingAttachmentId = null
-            } else {
-                runCatching { activePlayer?.release() }
-                val player = MediaPlayer().apply {
+        if (playingAttachmentId == attachment.id) {
+            runCatching { activePlayer?.stop() }
+            runCatching { activePlayer?.release() }
+            activePlayer = null
+            playingAttachmentId = null
+            audioProgress = 0f
+            return
+        }
+        uiScope.launch {
+            val preview = uiState.previewFiles[attachment.id]?.takeIf { it.exists() }
+                ?: onResolvePreviewFile(attachment)?.takeIf { it.exists() }
+                ?: return@launch
+
+            runCatching { activePlayer?.stop() }
+            runCatching { activePlayer?.release() }
+            activePlayer = null
+            audioProgress = 0f
+
+            runCatching {
+                MediaPlayer().apply {
                     setDataSource(preview.absolutePath)
                     prepare()
                     setOnCompletionListener {
                         playingAttachmentId = null
+                        audioProgress = 0f
                         runCatching { release() }
                         activePlayer = null
                     }
                     start()
                 }
+            }.onSuccess { player ->
                 activePlayer = player
                 playingAttachmentId = attachment.id
             }
-        } else {
-            onOpenAttachment(attachment) { uri, mime ->
-                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mime)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                runCatching { context.startActivity(viewIntent) }
+        }
+    }
+
+    fun openVisualInApp(attachment: AttachmentEntity) {
+        uiScope.launch {
+            val preview = uiState.previewFiles[attachment.id]?.takeIf { it.exists() }
+                ?: onResolvePreviewFile(attachment)?.takeIf { it.exists() }
+                ?: return@launch
+            if (attachment.mime.startsWith("video/")) {
+                activeVideoPreview = preview
+            } else {
+                activePhotoPreview = preview
             }
         }
     }
@@ -249,6 +281,18 @@ fun JournalScreen(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runCatching { context.startActivity(viewIntent) }
+        }
+    }
+
+    LaunchedEffect(playingAttachmentId) {
+        while (playingAttachmentId != null) {
+            val player = activePlayer
+            val dur = runCatching { player?.duration ?: 0 }.getOrDefault(0)
+            val pos = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+            if (dur > 0) {
+                audioProgress = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+            }
+            delay(80L)
         }
     }
 
@@ -305,9 +349,9 @@ fun JournalScreen(
             .fillMaxSize()
             .background(LifeOsColors.Canvas)
             .statusBarsPadding()
-            .padding(bottom = 86.dp)
+            .padding(bottom = 70.dp)
     ) {
-        // 1. Auto-Save Status Pill (NO Save button!) + MM/dd/yyyy date
+        // 1. Minimal MM/dd/yyyy Date + Prominent Writing Streak (Silent Auto-Save)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -315,41 +359,44 @@ fun JournalScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Journal",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = LifeOsColors.TextPrimary
+                )
+                Text(
+                    text = LifeOsFormatters.formatDisplayDate(uiState.selectedDate),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = LifeOsColors.TextSecondary
+                )
+            }
+
             Surface(
                 shape = RoundedCornerShape(50),
-                color = LifeOsColors.SurfaceCard,
-                border = BorderStroke(1.dp, LifeOsColors.HairlineBorder)
+                color = LifeOsColors.Gold.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, LifeOsColors.Gold.copy(alpha = 0.38f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (uiState.isSaving) LifeOsColors.Amber else LifeOsColors.Emerald
-                            )
+                    Icon(
+                        imageVector = Icons.Rounded.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = LifeOsColors.Gold,
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = when {
-                            uiState.isSaving -> "Saving..."
-                            uiState.lastSavedTimeLabel != null -> uiState.lastSavedTimeLabel
-                            else -> "Auto-save ready"
-                        },
+                        text = "${uiState.streakDays}-day streak",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = LifeOsColors.TextPrimary
+                        fontWeight = FontWeight.SemiBold,
+                        color = LifeOsColors.Gold
                     )
                 }
             }
-
-            Text(
-                text = LifeOsFormatters.formatDisplayDate(uiState.selectedDate),
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                color = LifeOsColors.TextSecondary
-            )
         }
 
         // 2. Smooth Horizontal Sliding 30-Day Calendar Ribbon
@@ -414,7 +461,7 @@ fun JournalScreen(
             }
         }
 
-        // 3. Mood Pulse Capsule Bar + State Label
+        // 3. Taller Mood Pulse Capsule Bar + State Label
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -434,33 +481,43 @@ fun JournalScreen(
                 )
                 Row(
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     (1..5).forEach { value ->
                         val active = uiState.mood == value
                         val filled = uiState.mood != null && value <= uiState.mood
                         val segmentColor = moodColorFor(uiState.mood ?: value)
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(50))
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     when {
                                         active -> segmentColor
-                                        filled -> segmentColor.copy(alpha = 0.45f)
+                                        filled -> segmentColor.copy(alpha = 0.40f)
                                         else -> LifeOsColors.TrackSurface
                                     }
                                 )
-                                .clickable(enabled = canInteract) { onSelectMood(value) }
-                        )
+                                .pressScaleClickable(enabled = canInteract) { onSelectMood(value) }
+                        ) {
+                            Text(
+                                text = value.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (active || filled) Color.Black else LifeOsColors.TextSecondary
+                            )
+                        }
                     }
                 }
             }
 
             val moodTone = uiState.mood?.let { moodColorFor(it) } ?: LifeOsColors.TextSecondary
             Text(
-                text = uiState.mood?.let { "$it/5 • ${moodLabelFor(it)}" } ?: "Tap mood",
+                text = uiState.mood?.let { moodLabelFor(it) } ?: "Mood",
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = moodTone,
                 modifier = Modifier.padding(start = 10.dp)
@@ -487,14 +544,14 @@ fun JournalScreen(
                 )
             }
             PromptPillChip(
-                label = "Open Note",
+                label = "Note",
                 selected = selectedTabId == -1L,
                 hasContent = uiState.freeText.isNotBlank(),
                 onClick = { selectedTabId = -1L }
             )
         }
 
-        // 5. Card-less Distraction-Free Editorial Canvas + Word Count + Streak + Voice Waveform Card
+        // 5. Card-less Distraction-Free Editorial Canvas + Word Count + Media Cards
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -517,7 +574,7 @@ fun JournalScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = activeQuestion?.text ?: "Quiet momentum & open thoughts",
+                        text = activeQuestion?.text ?: "Daily note",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = LifeOsColors.TextPrimary
@@ -547,9 +604,9 @@ fun JournalScreen(
                         decorationBox = { innerTextField ->
                             if (fieldValue.isEmpty()) {
                                 Text(
-                                    text = "Start writing without friction — saves automatically...",
+                                    text = "Write...",
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = LifeOsColors.TextSecondary.copy(alpha = 0.6f)
+                                    color = LifeOsColors.TextSecondary.copy(alpha = 0.55f)
                                 )
                             }
                             innerTextField()
@@ -561,43 +618,11 @@ fun JournalScreen(
                 }
             }
 
-            // Word count + Champagne Gold Streak Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "$totalWordCount words",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    color = LifeOsColors.TextSecondary
-                )
-                if (uiState.streakDays > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = LifeOsColors.Gold.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, LifeOsColors.Gold.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalFireDepartment,
-                                contentDescription = null,
-                                tint = LifeOsColors.Gold,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "${uiState.streakDays}-day streak",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = LifeOsColors.Gold
-                            )
-                        }
-                    }
-                }
-            }
+            Text(
+                text = "$totalWordCount words",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = LifeOsColors.TextSecondary
+            )
 
             // Visual Media Strip
             if (visualAttachments.isNotEmpty()) {
@@ -606,13 +631,14 @@ fun JournalScreen(
                 ) {
                     items(items = visualAttachments, key = { it.id }) { attachment ->
                         val previewFile = uiState.previewFiles[attachment.id]
+                        val isVideo = attachment.mime.startsWith("video/")
                         Box(
                             modifier = Modifier
                                 .size(92.dp)
                                 .clip(MediaThumbShape)
                                 .background(LifeOsColors.SurfaceCard)
                                 .border(1.dp, LifeOsColors.HairlineBorder, MediaThumbShape)
-                                .pressScaleClickable { openExternalAttachment(attachment) }
+                                .pressScaleClickable { openVisualInApp(attachment) }
                         ) {
                             if (previewFile != null && previewFile.exists()) {
                                 AsyncImage(
@@ -631,6 +657,23 @@ fun JournalScreen(
                                         imageVector = Icons.Rounded.VideoFile,
                                         contentDescription = null,
                                         tint = LifeOsColors.Cyan
+                                    )
+                                }
+                            }
+                            if (isVideo) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.65f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play video",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -717,7 +760,8 @@ fun JournalScreen(
                             }
                             StaticWaveformBars(
                                 seed = audio.id,
-                                activeColor = if (isPlaying) LifeOsColors.Cyan else LifeOsColors.Cyan.copy(alpha = 0.55f)
+                                activeColor = if (isPlaying) LifeOsColors.Cyan else LifeOsColors.Cyan.copy(alpha = 0.55f),
+                                progressFraction = if (isPlaying) audioProgress else 0.54f
                             )
                         }
 
@@ -946,12 +990,154 @@ fun JournalScreen(
             }
         )
     }
+
+    val photoPreview = activePhotoPreview
+    if (photoPreview != null) {
+        InAppPhotoViewerDialog(
+            file = photoPreview,
+            onDismiss = { activePhotoPreview = null }
+        )
+    }
+
+    val videoPreview = activeVideoPreview
+    if (videoPreview != null) {
+        InAppVideoPlayerDialog(
+            file = videoPreview,
+            onDismiss = { activeVideoPreview = null }
+        )
+    }
+}
+
+@Composable
+private fun InAppPhotoViewerDialog(
+    file: File,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(file)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = "Photo preview",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val newScale = (scale * zoom).coerceIn(1f, 4f)
+                            scale = newScale
+                            offset = if (newScale > 1f) {
+                                Offset(offset.x + pan.x, offset.y + pan.y)
+                            } else {
+                                Offset.Zero
+                            }
+                        }
+                    }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
+            )
+            Surface(
+                shape = CircleShape,
+                color = Color(0xCC111622),
+                border = BorderStroke(1.dp, Color(0xFF283245)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(16.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close photo",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InAppVideoPlayerDialog(
+    file: File,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        val controller = MediaController(ctx)
+                        controller.setAnchorView(this)
+                        setMediaController(controller)
+                        setVideoURI(Uri.fromFile(file))
+                        setOnPreparedListener { mp ->
+                            mp.isLooping = false
+                            start()
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            Surface(
+                shape = CircleShape,
+                color = Color(0xCC111622),
+                border = BorderStroke(1.dp, Color(0xFF283245)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(16.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close video",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun StaticWaveformBars(
     seed: Long,
-    activeColor: Color
+    activeColor: Color,
+    progressFraction: Float = 0.54f
 ) {
     val heights = remember(seed) {
         List(26) { i ->
@@ -967,11 +1153,12 @@ private fun StaticWaveformBars(
         val count = heights.size
         val step = size.width / count.toFloat()
         val barWidth = (step * 0.56f).coerceAtLeast(2.dp.toPx())
+        val activeCutoff = (progressFraction.coerceIn(0f, 1f) * count).toInt().coerceAtLeast(1)
         heights.forEachIndexed { idx, frac ->
             val barH = size.height * frac
             val top = (size.height - barH) / 2f
             drawRoundRect(
-                color = if (idx < 14) activeColor else LifeOsColors.TrackSurface,
+                color = if (idx < activeCutoff) activeColor else LifeOsColors.TrackSurface,
                 topLeft = Offset(idx * step, top),
                 size = Size(barWidth, barH),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)

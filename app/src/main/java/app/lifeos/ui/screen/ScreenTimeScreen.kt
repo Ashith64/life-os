@@ -136,11 +136,17 @@ fun ScreenTimeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 82.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Minimal Editorial Header
+            // 1. Minimal Editorial Header with Logged Streak Pill
             item(key = "screen_header", contentType = "header") {
+                val screenStreak = remember(uiState.weeklyBars) {
+                    uiState.weeklyBars.asReversed()
+                        .dropWhile { it.durationMs <= 0L }
+                        .takeWhile { it.durationMs > 0L }
+                        .size
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -160,19 +166,39 @@ fun ScreenTimeScreen(
                         )
                     }
 
-                    Surface(
-                        shape = CircleShape,
-                        color = LifeOsColors.SurfaceCard,
-                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
-                        modifier = Modifier.size(40.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onRefreshNow) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh screen time",
-                                tint = LifeOsColors.Amber,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        if (screenStreak > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = LifeOsColors.Gold.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, LifeOsColors.Gold.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = "${screenStreak}d streak",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = LifeOsColors.Gold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = LifeOsColors.SurfaceCard,
+                            border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            IconButton(onClick = onRefreshNow) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh screen time",
+                                    tint = LifeOsColors.Amber,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -259,21 +285,17 @@ fun ScreenTimeScreen(
                 }
             }
 
-            // 4. Ambient Amber Hero + [7D | Monthly | Yearly] Spline Card
+            // 4. Calm OLED Hero + [7D | Monthly | Yearly] Spline Card
             item(key = "screen_hero_spline", contentType = "chart") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(Color(0xFF241505), LifeOsColors.SurfaceCard)
-                            )
-                        )
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(LifeOsColors.SurfaceCard)
                         .border(
                             1.dp,
-                            LifeOsColors.Amber.copy(alpha = 0.25f),
-                            RoundedCornerShape(24.dp)
+                            LifeOsColors.HairlineBorder,
+                            RoundedCornerShape(22.dp)
                         )
                         .padding(18.dp)
                 ) {

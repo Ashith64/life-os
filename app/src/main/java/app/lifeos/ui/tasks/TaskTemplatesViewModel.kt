@@ -20,26 +20,34 @@ import javax.inject.Inject
 data class TaskTemplatesUiState(
     val activeTemplates: List<TaskTemplateEntity> = emptyList(),
     val archivedTemplates: List<TaskTemplateEntity> = emptyList(),
-    val showArchived: Boolean = false
+    val showArchived: Boolean = false,
+    val taskReminderEnabled: Boolean = false,
+    val taskReminderHour: Int = 8,
+    val taskReminderMinute: Int = 0
 )
 
 @HiltViewModel
 class TaskTemplatesViewModel @Inject constructor(
     private val taskRepository: TaskRepository,
-    private val preferencesRepository: UserPreferencesRepository
+    private val preferencesRepository: UserPreferencesRepository,
+    private val taskReminderScheduler: app.lifeos.features.tasks.TaskReminderScheduler
 ) : ViewModel() {
 
     private val showArchivedFlow = MutableStateFlow(false)
 
     val uiState: StateFlow<TaskTemplatesUiState> = combine(
         taskRepository.observeAllTemplates(),
-        showArchivedFlow
-    ) { templates, showArchived ->
+        showArchivedFlow,
+        preferencesRepository.preferences
+    ) { templates, showArchived, prefs ->
         val (archived, active) = templates.partition { it.archived }
         TaskTemplatesUiState(
             activeTemplates = active,
             archivedTemplates = archived,
-            showArchived = showArchived
+            showArchived = showArchived,
+            taskReminderEnabled = prefs.taskReminderEnabled,
+            taskReminderHour = prefs.taskReminderHour,
+            taskReminderMinute = prefs.taskReminderMinute
         )
     }.stateIn(
         scope = viewModelScope,
@@ -51,10 +59,43 @@ class TaskTemplatesViewModel @Inject constructor(
         showArchivedFlow.value = show
     }
 
+    fun setReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val prefs = preferencesRepository.preferences.first()
+            preferencesRepository.setTaskReminder(
+                enabled = enabled,
+                hour = prefs.taskReminderHour,
+                minute = prefs.taskReminderMinute
+            )
+            taskReminderScheduler.scheduleDaily(
+                enabled = enabled,
+                hour = prefs.taskReminderHour,
+                minute = prefs.taskReminderMinute
+            )
+        }
+    }
+
+    fun setReminderTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            val cleanHour = hour.coerceIn(0, 23)
+            val cleanMinute = minute.coerceIn(0, 59)
+            preferencesRepository.setTaskReminder(
+                enabled = true,
+                hour = cleanHour,
+                minute = cleanMinute
+            )
+            taskReminderScheduler.scheduleDaily(
+                enabled = true,
+                hour = cleanHour,
+                minute = cleanMinute
+            )
+        }
+    }
+
     fun createTemplate(
         title: String,
         recurrence: String,
-        activeTo: String?
+        activeTo: String? = null
     ) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
@@ -82,7 +123,7 @@ class TaskTemplatesViewModel @Inject constructor(
         template: TaskTemplateEntity,
         newTitle: String,
         newRecurrence: String,
-        newActiveTo: String?
+        newActiveTo: String? = null
     ) {
         val cleanTitle = newTitle.trim()
         if (cleanTitle.isEmpty()) return

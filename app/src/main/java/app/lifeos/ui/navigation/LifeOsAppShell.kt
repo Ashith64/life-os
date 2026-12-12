@@ -24,7 +24,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -107,6 +111,9 @@ import app.lifeos.ui.today.TodayScreen
 import app.lifeos.ui.today.TodayViewModel
 import app.lifeos.ui.trends.WeeklyTrendsScreen
 import app.lifeos.ui.trends.WeeklyTrendsViewModel
+import kotlinx.coroutines.launch
+
+private const val ROUTE_TABS = "tabs_home"
 
 @Composable
 fun LifeOsAppShell(
@@ -122,9 +129,9 @@ fun LifeOsAppShell(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val isTopLevel = TopLevelTab.entries.any { tab ->
-        currentDestination?.hierarchy?.any { it.route == tab.route } == true
-    }
+    val isTopLevel = currentDestination?.route == ROUTE_TABS
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { TopLevelTab.entries.size })
+    val shellScope = rememberCoroutineScope()
 
     LaunchedEffect(pendingOpenDriveBackup) {
         if (pendingOpenDriveBackup) {
@@ -142,7 +149,7 @@ fun LifeOsAppShell(
     ) {
         NavHost(
             navController = navController,
-            startDestination = TopLevelTab.TODAY.route,
+            startDestination = ROUTE_TABS,
             enterTransition = {
                 fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
             },
@@ -157,104 +164,118 @@ fun LifeOsAppShell(
             },
             modifier = Modifier.fillMaxSize()
         ) {
-            composable(TopLevelTab.TODAY.route) {
+            composable(ROUTE_TABS) {
                 val todayViewModel: TodayViewModel = hiltViewModel()
-                val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
-                TodayScreen(
-                    uiState = todayState,
-                    userName = userPreferences.userName,
-                    motivationTags = userPreferences.motivationTags,
-                    onToggleTask = todayViewModel::toggleTask,
-                    onAddExtraTask = todayViewModel::addExtraTask,
-                    onDeleteExtraTask = todayViewModel::deleteExtraTask,
-                    onSelectMood = todayViewModel::selectMood,
-                    onSelectEnergy = todayViewModel::selectEnergy,
-                    onSelectStress = todayViewModel::selectStress,
-                    onToggleTag = todayViewModel::toggleTag,
-                    onSubmitCheckIn = todayViewModel::submitCheckIn,
-                    onOpenWeeklyTrends = { navController.navigate(NestedRoutes.WEEKLY_TRENDS) },
-                    onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
-                    onOpenSleep = {
-                        navController.navigate(TopLevelTab.SLEEP.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+                val sleepViewModel: SleepViewModel = hiltViewModel()
+                val screenViewModel: ScreenTimeViewModel = hiltViewModel()
+                val journalViewModel: JournalViewModel = hiltViewModel()
+
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    when (TopLevelTab.entries[page]) {
+                        TopLevelTab.TODAY -> {
+                            val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
+                            TodayScreen(
+                                uiState = todayState,
+                                userName = userPreferences.userName,
+                                motivationTags = userPreferences.motivationTags,
+                                onToggleTask = todayViewModel::toggleTask,
+                                onAddExtraTask = todayViewModel::addExtraTask,
+                                onDeleteExtraTask = todayViewModel::deleteExtraTask,
+                                onSelectMood = todayViewModel::selectMood,
+                                onSelectEnergy = todayViewModel::selectEnergy,
+                                onSelectStress = todayViewModel::selectStress,
+                                onToggleTag = todayViewModel::toggleTag,
+                                onSubmitCheckIn = todayViewModel::submitCheckIn,
+                                onOpenWeeklyTrends = { navController.navigate(NestedRoutes.WEEKLY_TRENDS) },
+                                onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
+                                onOpenSleep = {
+                                    shellScope.launch {
+                                        pagerState.animateScrollToPage(TopLevelTab.SLEEP.ordinal)
+                                    }
+                                },
+                                onOpenScreenTime = {
+                                    shellScope.launch {
+                                        pagerState.animateScrollToPage(TopLevelTab.SCREEN.ordinal)
+                                    }
+                                }
+                            )
                         }
-                    },
-                    onOpenScreenTime = {
-                        navController.navigate(TopLevelTab.SCREEN.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+                        TopLevelTab.SLEEP -> {
+                            val sleepState by sleepViewModel.uiState.collectAsStateWithLifecycle()
+                            SleepScreen(
+                                uiState = sleepState,
+                                onSelectDate = sleepViewModel::selectDate,
+                                onSelectWindowDays = sleepViewModel::selectWindowDays,
+                                onRefreshToday = sleepViewModel::refreshTodaySleep,
+                                onConfirmNight = { night -> sleepViewModel.confirmNight(night.id) },
+                                onOpenEditor = sleepViewModel::openEditor,
+                                onOpenEditorForDate = sleepViewModel::openEditorForDate,
+                                onDismissEditor = sleepViewModel::dismissEditor,
+                                onSaveEdit = sleepViewModel::saveEdit
+                            )
+                        }
+                        TopLevelTab.SCREEN -> {
+                            val screenState by screenViewModel.uiState.collectAsStateWithLifecycle()
+                            ScreenTimeScreen(
+                                uiState = screenState,
+                                onSelectDate = screenViewModel::selectDate,
+                                onSelectWindowDays = screenViewModel::selectWindowDays,
+                                onRefreshNow = screenViewModel::refreshNow,
+                                onResumeCheck = screenViewModel::onResumeCheck,
+                                onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
+                            )
+                        }
+                        TopLevelTab.JOURNAL -> {
+                            val journalState by journalViewModel.uiState.collectAsStateWithLifecycle()
+                            JournalScreen(
+                                uiState = journalState,
+                                onSelectDate = journalViewModel::selectDate,
+                                onAnswerChanged = journalViewModel::onAnswerChanged,
+                                onFreeTextChanged = journalViewModel::onFreeTextChanged,
+                                onSelectMood = journalViewModel::onSelectMood,
+                                onMediaPicked = journalViewModel::onMediaPicked,
+                                onFilePicked = journalViewModel::onFilePicked,
+                                onOpenAttachment = journalViewModel::openAttachment,
+                                onDeleteAttachment = journalViewModel::deleteAttachment,
+                                onResolvePreviewFile = journalViewModel::resolvePreviewFile
+                            )
+                        }
+                        TopLevelTab.MORE -> {
+                            MoreTabScreen(
+                                preferences = userPreferences,
+                                onToggleAppLock = onToggleAppLock,
+                                onUpdateProfile = onUpdateProfile,
+                                onToggleStream = onToggleStream,
+                                onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
+                                onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
+                                onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
+                                onOpenDataExport = { navController.navigate(NestedRoutes.DATA_EXPORT) },
+                                onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
+                            )
                         }
                     }
-                )
-            }
-            composable(TopLevelTab.SLEEP.route) {
-                val sleepViewModel: SleepViewModel = hiltViewModel()
-                val sleepState by sleepViewModel.uiState.collectAsStateWithLifecycle()
-                SleepScreen(
-                    uiState = sleepState,
-                    onSelectDate = sleepViewModel::selectDate,
-                    onSelectWindowDays = sleepViewModel::selectWindowDays,
-                    onRefreshToday = sleepViewModel::refreshTodaySleep,
-                    onConfirmNight = { night -> sleepViewModel.confirmNight(night.id) },
-                    onOpenEditor = sleepViewModel::openEditor,
-                    onOpenEditorForDate = sleepViewModel::openEditorForDate,
-                    onDismissEditor = sleepViewModel::dismissEditor,
-                    onSaveEdit = sleepViewModel::saveEdit
-                )
-            }
-            composable(TopLevelTab.SCREEN.route) {
-                val screenViewModel: ScreenTimeViewModel = hiltViewModel()
-                val screenState by screenViewModel.uiState.collectAsStateWithLifecycle()
-                ScreenTimeScreen(
-                    uiState = screenState,
-                    onSelectDate = screenViewModel::selectDate,
-                    onSelectWindowDays = screenViewModel::selectWindowDays,
-                    onRefreshNow = screenViewModel::refreshNow,
-                    onResumeCheck = screenViewModel::onResumeCheck,
-                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
-                )
-            }
-            composable(TopLevelTab.JOURNAL.route) {
-                val journalViewModel: JournalViewModel = hiltViewModel()
-                val journalState by journalViewModel.uiState.collectAsStateWithLifecycle()
-                JournalScreen(
-                    uiState = journalState,
-                    onSelectDate = journalViewModel::selectDate,
-                    onAnswerChanged = journalViewModel::onAnswerChanged,
-                    onFreeTextChanged = journalViewModel::onFreeTextChanged,
-                    onSelectMood = journalViewModel::onSelectMood,
-                    onMediaPicked = journalViewModel::onMediaPicked,
-                    onFilePicked = journalViewModel::onFilePicked,
-                    onOpenAttachment = journalViewModel::openAttachment,
-                    onDeleteAttachment = journalViewModel::deleteAttachment
-                )
-            }
-            composable(TopLevelTab.MORE.route) {
-                MoreTabScreen(
-                    preferences = userPreferences,
-                    onToggleAppLock = onToggleAppLock,
-                    onUpdateProfile = onUpdateProfile,
-                    onToggleStream = onToggleStream,
-                    onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
-                    onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
-                    onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
-                    onOpenDataExport = { navController.navigate(NestedRoutes.DATA_EXPORT) },
-                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
-                )
+                }
             }
             composable(NestedRoutes.TASK_TEMPLATES) {
                 val templatesViewModel: TaskTemplatesViewModel = hiltViewModel()
                 val templatesState by templatesViewModel.uiState.collectAsStateWithLifecycle()
                 TaskTemplatesScreen(
                     uiState = templatesState,
-                    onCreateTemplate = templatesViewModel::createTemplate,
-                    onUpdateTemplate = templatesViewModel::updateTemplate,
+                    onCreateTemplate = { title, recurrence ->
+                        templatesViewModel.createTemplate(title, recurrence)
+                    },
+                    onUpdateTemplate = { template, title, recurrence ->
+                        templatesViewModel.updateTemplate(template, title, recurrence)
+                    },
                     onSetArchived = templatesViewModel::setArchived,
                     onMoveTemplate = templatesViewModel::moveTemplate,
                     onToggleShowArchived = templatesViewModel::setShowArchived,
+                    onToggleReminder = templatesViewModel::setReminderEnabled,
+                    onSelectReminderTime = templatesViewModel::setReminderTime,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -326,66 +347,68 @@ fun LifeOsAppShell(
             }
         }
 
-        // Floating Obsidian Glassmorphic Pill Bottom Dock matching Stitch OLED
+        // Ultra-Slim 52dp Executive Floating Dock
         if (isTopLevel) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(32.dp),
-                    color = Color(0xEB0D111A),
-                    border = BorderStroke(1.dp, Color(0xFF232E45)),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xEB0A0C10),
+                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TopLevelTab.entries.forEach { tab ->
-                            val selected = currentDestination?.hierarchy?.any {
-                                it.route == tab.route
-                            } == true
-                            Surface(
-                                shape = RoundedCornerShape(26.dp),
-                                color = if (selected) LifeOsColors.Cyan else Color.Transparent,
+                            val selected = pagerState.currentPage == tab.ordinal
+                            val itemTint = if (selected) LifeOsColors.Cyan else LifeOsColors.TextSecondary
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .pressScaleClickable {
-                                        navController.navigate(tab.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .clickable {
+                                        shellScope.launch {
+                                            pagerState.animateScrollToPage(tab.ordinal)
                                         }
                                     }
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    modifier = Modifier.padding(vertical = 7.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                        tint = if (selected) Color.Black else LifeOsColors.TextSecondary,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) Color.Black else LifeOsColors.TextSecondary,
-                                        maxLines = 1
-                                    )
-                                }
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = itemTint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = itemTint,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 12.dp, height = 2.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) LifeOsColors.Cyan else Color.Transparent)
+                                )
                             }
                         }
                     }
@@ -442,7 +465,7 @@ private fun MoreTabScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 82.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Sleek Obsidian Profile Hero Card
@@ -450,16 +473,12 @@ private fun MoreTabScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(Color(0xFF061B26), LifeOsColors.SurfaceCard)
-                            )
-                        )
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(LifeOsColors.SurfaceCard)
                         .border(
                             1.dp,
-                            LifeOsColors.Cyan.copy(alpha = 0.25f),
-                            RoundedCornerShape(24.dp)
+                            LifeOsColors.HairlineBorder,
+                            RoundedCornerShape(22.dp)
                         )
                         .padding(18.dp)
                 ) {

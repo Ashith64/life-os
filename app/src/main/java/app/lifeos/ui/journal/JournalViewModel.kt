@@ -264,15 +264,11 @@ class JournalViewModel @Inject constructor(
         )
         dayMirrorRegenerator.regenerateDay(date)
 
-        val timeLabel = Instant.ofEpochMilli(System.currentTimeMillis())
-            .atZone(ZoneId.systemDefault())
-            .format(SAVED_TIME_FORMATTER)
-
         draftFlow.update {
             it.copy(
                 isSaving = false,
-                lastSavedTimeLabel = "Saved $timeLabel",
-                statusMessage = if (silent) null else "Saved $timeLabel"
+                lastSavedTimeLabel = null,
+                statusMessage = null
             )
         }
     }
@@ -349,9 +345,10 @@ class JournalViewModel @Inject constructor(
             val updated = previewFilesFlow.value.toMutableMap()
             var changed = false
             for (attachment in attachments) {
-                val isVisual = attachment.mime.startsWith("image/") ||
-                    attachment.mime.startsWith("video/")
-                if (isVisual && attachment.id !in updated) {
+                val isPreviewable = attachment.mime.startsWith("image/") ||
+                    attachment.mime.startsWith("video/") ||
+                    attachment.mime.startsWith("audio/")
+                if (isPreviewable && attachment.id !in updated) {
                     attachmentPreviewManager.getDecryptedPreviewFile(attachment)?.let { file ->
                         updated[attachment.id] = file
                         changed = true
@@ -362,6 +359,13 @@ class JournalViewModel @Inject constructor(
                 previewFilesFlow.value = updated
             }
         }
+    }
+
+    suspend fun resolvePreviewFile(attachment: AttachmentEntity): File? {
+        previewFilesFlow.value[attachment.id]?.takeIf { it.exists() }?.let { return it }
+        val decrypted = attachmentPreviewManager.getDecryptedPreviewFile(attachment) ?: return null
+        previewFilesFlow.update { current -> current + (attachment.id to decrypted) }
+        return decrypted
     }
 
     fun selectDate(localDate: String) {
@@ -387,7 +391,7 @@ class JournalViewModel @Inject constructor(
                 freeText = entry?.freeText.orEmpty(),
                 mood = entry?.mood,
                 isSaving = false,
-                lastSavedTimeLabel = if (entry != null) "Auto-saved" else null,
+                lastSavedTimeLabel = null,
                 statusMessage = null
             )
         }
@@ -413,11 +417,6 @@ class JournalViewModel @Inject constructor(
         val previewFiles: Map<Long, File>,
         val loggedDates: List<String>
     )
-
-    private companion object {
-        val SAVED_TIME_FORMATTER: DateTimeFormatter =
-            DateTimeFormatter.ofPattern("h:mm a", Locale.US)
-    }
 
     private fun computeLogicalToday(cutoffHour: Int): String {
         val nowMs = System.currentTimeMillis()
