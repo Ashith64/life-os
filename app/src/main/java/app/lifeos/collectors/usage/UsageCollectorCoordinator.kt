@@ -142,8 +142,16 @@ class UsageCollectorCoordinator @Inject constructor(
                 var nextStepBaseline: Long? = null
                 var stepsEvent: EventEnvelope? = null
                 if (prefs.stepsEnabled) {
+                    // Always keep hardware step counter baseline current for continuity
+                    val currentHardwareCounter = if (stepsCollector.hasRequiredPermission()) {
+                        stepsCollector.readCurrentCounter()
+                    } else {
+                        null
+                    }
+
                     val hasHcPermissions = healthConnectReader.hasAllPermissions()
                     if (hasHcPermissions) {
+                        nextStepBaseline = currentHardwareCounter
                         val midnightTodayMs = ZonedDateTime.now()
                             .toLocalDate()
                             .atStartOfDay(ZoneId.systemDefault())
@@ -181,33 +189,30 @@ class UsageCollectorCoordinator @Inject constructor(
                                 )
                             }
                         }
-                    } else if (stepsCollector.hasRequiredPermission()) {
-                        val currentStepCounter = stepsCollector.readCurrentCounter()
-                        if (currentStepCounter != null) {
-                            val deltaResult = StepsDeltaCalculator.computeDelta(
-                                currentCounter = currentStepCounter,
-                                lastBaseline = previous.lastStepCounterValue
+                    } else if (currentHardwareCounter != null) {
+                        val deltaResult = StepsDeltaCalculator.computeDelta(
+                            currentCounter = currentHardwareCounter,
+                            lastBaseline = previous.lastStepCounterValue
+                        )
+                        nextStepBaseline = deltaResult.nextBaseline
+                        if (deltaResult.deltaSteps > 0) {
+                            stepsEvent = EventEnvelope(
+                                id = UUID.randomUUID().toString(),
+                                tsUtc = runTs,
+                                tzOffsetMin = runTzOffsetMin,
+                                localDate = runLocalDate,
+                                stream = EventStreams.STEPS,
+                                type = StepsCollector.TYPE_STEPS_DELTA,
+                                payload = json.encodeToJsonElement(
+                                    StepsPayload(
+                                        deltaSteps = deltaResult.deltaSteps,
+                                        sensorTotal = currentHardwareCounter
+                                    )
+                                ),
+                                source = source,
+                                schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+                                appVersion = BuildConfig.VERSION_NAME
                             )
-                            nextStepBaseline = deltaResult.nextBaseline
-                            if (deltaResult.deltaSteps > 0) {
-                                stepsEvent = EventEnvelope(
-                                    id = UUID.randomUUID().toString(),
-                                    tsUtc = runTs,
-                                    tzOffsetMin = runTzOffsetMin,
-                                    localDate = runLocalDate,
-                                    stream = EventStreams.STEPS,
-                                    type = StepsCollector.TYPE_STEPS_DELTA,
-                                    payload = json.encodeToJsonElement(
-                                        StepsPayload(
-                                            deltaSteps = deltaResult.deltaSteps,
-                                            sensorTotal = currentStepCounter
-                                        )
-                                    ),
-                                    source = source,
-                                    schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
-                                    appVersion = BuildConfig.VERSION_NAME
-                                )
-                            }
                         }
                     }
                 }

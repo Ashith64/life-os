@@ -40,6 +40,9 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries WHERE local_date = :localDate LIMIT 1")
     suspend fun getEntryForDate(localDate: String): JournalEntryEntity?
 
+    @Query("SELECT local_date FROM journal_entries ORDER BY local_date DESC")
+    fun observeLoggedDates(): Flow<List<String>>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEntry(entry: JournalEntryEntity): Long
 

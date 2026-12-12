@@ -36,6 +36,9 @@ class JournalRepository @Inject constructor(
     fun observeEntryForDate(localDate: String): Flow<JournalEntryEntity?> =
         journalDao.observeEntryForDate(localDate)
 
+    fun observeLoggedDates(): Flow<List<String>> =
+        journalDao.observeLoggedDates()
+
     fun observeAttachmentsForEntry(entryId: Long): Flow<List<AttachmentEntity>> =
         journalDao.observeAttachmentsForEntry(entryId)
 

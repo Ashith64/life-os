@@ -15,6 +15,8 @@ import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.time.DayCutoff
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +33,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.inject.Inject
 
 data class HistoricalAnswerItem(
@@ -49,7 +52,10 @@ data class JournalUiState(
     val mood: Int? = null,
     val attachments: List<AttachmentEntity> = emptyList(),
     val previewFiles: Map<Long, File> = emptyMap(),
+    val loggedDates: Set<String> = emptySet(),
+    val streakDays: Int = 0,
     val isSaving: Boolean = false,
+    val lastSavedTimeLabel: String? = null,
     val statusMessage: String? = null
 ) {
     val isToday: Boolean
@@ -62,6 +68,7 @@ private data class JournalDraftState(
     val freeText: String = "",
     val mood: Int? = null,
     val isSaving: Boolean = false,
+    val lastSavedTimeLabel: String? = null,
     val statusMessage: String? = null
 )
 
@@ -78,6 +85,7 @@ class JournalViewModel @Inject constructor(
     private val selectedDateFlow = MutableStateFlow("")
     private val draftFlow = MutableStateFlow(JournalDraftState())
     private val previewFilesFlow = MutableStateFlow<Map<Long, File>>(emptyMap())
+    private var autoSaveJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -103,15 +111,22 @@ class JournalViewModel @Inject constructor(
                     materializePreviews(attachments)
                 }
 
+            val loggedDatesFlow = journalRepository.observeLoggedDates()
+            val metaFlow = combine(
+                todayDateFlow,
+                draftFlow,
+                previewFilesFlow,
+                loggedDatesFlow
+            ) { today, draft, previews, datesList ->
+                JournalMetaBundle(today, draft, previews, datesList)
+            }
+
             combine(
                 journalRepository.observeActiveQuestions(),
                 entryFlow,
                 attachmentsFlow,
-                combine(todayDateFlow, draftFlow, previewFilesFlow) { today, draft, previews ->
-                    Triple(today, draft, previews)
-                }
+                metaFlow
             ) { activeQuestions, savedEntry, attachments, meta ->
-                val (todayDate, draft, previewFiles) = meta
                 val activeIds = activeQuestions.mapTo(mutableSetOf()) { it.id.toString() }
                 val savedSnapshots: Map<String, JournalAnswerSnapshot> = savedEntry?.let {
                     JournalAnswerCodec.decode(it.answers)
@@ -129,18 +144,24 @@ class JournalViewModel @Inject constructor(
                         )
                     }
 
+                val dateSet = meta.loggedDates.toSet()
+                val streak = computeJournalStreak(meta.todayDate, dateSet)
+
                 JournalUiState(
                     selectedDate = selectedDate,
-                    todayDate = todayDate,
+                    todayDate = meta.todayDate,
                     activeQuestions = activeQuestions,
-                    draftAnswers = draft.answers,
+                    draftAnswers = meta.draft.answers,
                     historicalAnswers = historicalAnswers,
-                    freeText = draft.freeText,
-                    mood = draft.mood,
+                    freeText = meta.draft.freeText,
+                    mood = meta.draft.mood,
                     attachments = attachments,
-                    previewFiles = previewFiles,
-                    isSaving = draft.isSaving,
-                    statusMessage = draft.statusMessage
+                    previewFiles = meta.previewFiles,
+                    loggedDates = dateSet,
+                    streakDays = streak,
+                    isSaving = meta.draft.isSaving,
+                    lastSavedTimeLabel = meta.draft.lastSavedTimeLabel,
+                    statusMessage = meta.draft.statusMessage
                 )
             }
         }
@@ -179,6 +200,7 @@ class JournalViewModel @Inject constructor(
                 statusMessage = null
             )
         }
+        scheduleAutoSave()
     }
 
     fun onFreeTextChanged(value: String) {
@@ -188,6 +210,7 @@ class JournalViewModel @Inject constructor(
                 statusMessage = null
             )
         }
+        scheduleAutoSave()
     }
 
     fun onSelectMood(value: Int) {
@@ -197,35 +220,60 @@ class JournalViewModel @Inject constructor(
                 statusMessage = null
             )
         }
+        scheduleAutoSave(delayMs = 200L)
+    }
+
+    private fun scheduleAutoSave(delayMs: Long = 650L) {
+        autoSaveJob?.cancel()
+        autoSaveJob = viewModelScope.launch {
+            delay(delayMs)
+            saveEntryInternal(silent = true)
+        }
     }
 
     fun saveEntry() {
+        autoSaveJob?.cancel()
+        viewModelScope.launch {
+            saveEntryInternal(silent = false)
+        }
+    }
+
+    private suspend fun saveEntryInternal(silent: Boolean) {
         val date = selectedDateFlow.value
-        if (date.isEmpty()) return
+        val draft = draftFlow.value
+        if (date.isEmpty() || draft.loadedDate != date) return
+
+        val hasAnyContent = draft.freeText.isNotBlank() ||
+            draft.mood != null ||
+            draft.answers.values.any { it.isNotBlank() }
+        if (silent && !hasAnyContent && journalRepository.getEntryForDate(date) == null) {
+            return
+        }
 
         val state = uiState.value
-        val draft = draftFlow.value
+        draftFlow.update { it.copy(isSaving = true) }
+        val activeAnswersPayload = state.activeQuestions.associate { question ->
+            question.id to (question.text to (draft.answers[question.id].orEmpty()))
+        }
 
-        viewModelScope.launch {
-            draftFlow.update { it.copy(isSaving = true, statusMessage = null) }
-            val activeAnswersPayload = state.activeQuestions.associate { question ->
-                question.id to (question.text to (draft.answers[question.id].orEmpty()))
-            }
+        journalRepository.saveEntry(
+            localDate = date,
+            activeQuestionAnswers = activeAnswersPayload,
+            freeText = draft.freeText,
+            mood = draft.mood
+        )
+        dayMirrorRegenerator.regenerateDay(date)
 
-            journalRepository.saveEntry(
-                localDate = date,
-                activeQuestionAnswers = activeAnswersPayload,
-                freeText = draft.freeText,
-                mood = draft.mood
+        val timeLabel = Instant.ofEpochMilli(System.currentTimeMillis())
+            .atZone(ZoneId.systemDefault())
+            .format(SAVED_TIME_FORMATTER)
+
+        draftFlow.update {
+            it.copy(
+                isSaving = false,
+                lastSavedTimeLabel = "Saved $timeLabel",
+                statusMessage = if (silent) null else "Saved $timeLabel"
             )
-            dayMirrorRegenerator.regenerateDay(date)
-
-            draftFlow.update {
-                it.copy(
-                    isSaving = false,
-                    statusMessage = "Saved for $date"
-                )
-            }
         }
     }
 
@@ -319,8 +367,13 @@ class JournalViewModel @Inject constructor(
     fun selectDate(localDate: String) {
         val today = todayDateFlow.value
         if (localDate.isEmpty() || (today.isNotEmpty() && localDate > today)) return
-        selectedDateFlow.value = localDate
+        val previousPending = autoSaveJob?.isActive == true
+        autoSaveJob?.cancel()
         viewModelScope.launch {
+            if (previousPending) {
+                saveEntryInternal(silent = true)
+            }
+            selectedDateFlow.value = localDate
             val entry = journalRepository.getEntryForDate(localDate)
             val parsedSnapshots = entry?.let { JournalAnswerCodec.decode(it.answers) }.orEmpty()
             val mappedAnswers = buildMap<Long, String> {
@@ -334,9 +387,36 @@ class JournalViewModel @Inject constructor(
                 freeText = entry?.freeText.orEmpty(),
                 mood = entry?.mood,
                 isSaving = false,
+                lastSavedTimeLabel = if (entry != null) "Auto-saved" else null,
                 statusMessage = null
             )
         }
+    }
+
+    private fun computeJournalStreak(todayDate: String, loggedDates: Set<String>): Int {
+        if (todayDate.isEmpty() || loggedDates.isEmpty()) return 0
+        var cursor = runCatching { LocalDate.parse(todayDate) }.getOrNull() ?: return 0
+        if (todayDate !in loggedDates) {
+            cursor = cursor.minusDays(1L)
+        }
+        var streak = 0
+        while (cursor.format(DateTimeFormatter.ISO_LOCAL_DATE) in loggedDates) {
+            streak += 1
+            cursor = cursor.minusDays(1L)
+        }
+        return streak
+    }
+
+    private data class JournalMetaBundle(
+        val todayDate: String,
+        val draft: JournalDraftState,
+        val previewFiles: Map<Long, File>,
+        val loggedDates: List<String>
+    )
+
+    private companion object {
+        val SAVED_TIME_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("h:mm a", Locale.US)
     }
 
     private fun computeLogicalToday(cutoffHour: Int): String {

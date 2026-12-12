@@ -22,6 +22,7 @@ data class SleepNightDisplayItem(
 data class SleepUiState(
     val todayDate: String = "",
     val selectedDate: String = "",
+    val windowDays: Int = 7,
     val primaryNight: SleepNightDisplayItem? = null,
     val naps: List<SleepNightDisplayItem> = emptyList(),
     val recentNights: List<SleepNightDisplayItem> = emptyList(),

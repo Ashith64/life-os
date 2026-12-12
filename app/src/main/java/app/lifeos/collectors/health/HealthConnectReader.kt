@@ -5,6 +5,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -22,8 +23,9 @@ data class HealthConnectSleepSession(
 )
 
 /**
- * Reads daily [StepsRecord] totals and [SleepSessionRecord]s from Android Health Connect
- * (populated by Samsung Health / Android system) with zero extra sensor drain.
+ * Reads daily [StepsRecord] totals and [SleepSessionRecord]s from Android Health Connect.
+ * Prefers Samsung Health (`com.sec.android.app.shealth`) data origin when present so totals
+ * match Samsung Health closely without double-counting multiple companion step apps.
  */
 @Singleton
 class HealthConnectReader @Inject constructor(
@@ -49,16 +51,30 @@ class HealthConnectReader @Inject constructor(
         if (endMs <= startMs || !hasAllPermissions()) return@withContext null
         runCatching {
             val client = HealthConnectClient.getOrCreate(context)
-            val response = client.aggregate(
+            val filter = TimeRangeFilter.between(
+                Instant.ofEpochMilli(startMs),
+                Instant.ofEpochMilli(endMs)
+            )
+            // First check Samsung Health origin explicitly when present on Galaxy phones
+            val samsungOnly = client.aggregate(
                 AggregateRequest(
                     metrics = setOf(StepsRecord.COUNT_TOTAL),
-                    timeRangeFilter = TimeRangeFilter.between(
-                        Instant.ofEpochMilli(startMs),
-                        Instant.ofEpochMilli(endMs)
-                    )
+                    timeRangeFilter = filter,
+                    dataOriginFilter = setOf(DataOrigin(SAMSUNG_HEALTH_PACKAGE))
                 )
-            )
-            response[StepsRecord.COUNT_TOTAL]
+            )[StepsRecord.COUNT_TOTAL]
+
+            if (samsungOnly != null && samsungOnly > 0L) {
+                return@runCatching samsungOnly
+            }
+
+            // Fallback to Health Connect deduplicated total across any connected fitness app
+            client.aggregate(
+                AggregateRequest(
+                    metrics = setOf(StepsRecord.COUNT_TOTAL),
+                    timeRangeFilter = filter
+                )
+            )[StepsRecord.COUNT_TOTAL]
         }.getOrNull()
     }
 
@@ -85,6 +101,8 @@ class HealthConnectReader @Inject constructor(
         }
 
     companion object {
+        const val SAMSUNG_HEALTH_PACKAGE = "com.sec.android.app.shealth"
+
         val REQUIRED_PERMISSIONS: Set<String> = setOf(
             HealthPermission.getReadPermission(StepsRecord::class),
             HealthPermission.getReadPermission(SleepSessionRecord::class)

@@ -17,10 +17,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,12 +46,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -76,6 +71,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -98,8 +94,6 @@ import app.lifeos.ui.journal.JournalScreen
 import app.lifeos.ui.journal.JournalViewModel
 import app.lifeos.ui.screen.ScreenTimeScreen
 import app.lifeos.ui.screen.ScreenTimeViewModel
-import app.lifeos.ui.settings.DiagnosticsScreen
-import app.lifeos.ui.settings.DiagnosticsViewModel
 import app.lifeos.ui.settings.SetupHealthScreen
 import app.lifeos.ui.sleep.SleepScreen
 import app.lifeos.ui.sleep.SleepViewModel
@@ -108,7 +102,6 @@ import app.lifeos.ui.sync.DriveBackupViewModel
 import app.lifeos.ui.tasks.TaskTemplatesScreen
 import app.lifeos.ui.tasks.TaskTemplatesViewModel
 import app.lifeos.ui.theme.LifeOsColors
-import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.pressScaleClickable
 import app.lifeos.ui.today.TodayScreen
 import app.lifeos.ui.today.TodayViewModel
@@ -142,63 +135,11 @@ fun LifeOsAppShell(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = LifeOsColors.Canvas,
-        bottomBar = {
-            if (isTopLevel) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = LifeOsColors.HairlineBorder
-                    )
-                    NavigationBar(
-                        containerColor = Color(0xFF06080C),
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.defaultMinSize(minHeight = LifeOsDimens.BottomNavHeight)
-                    ) {
-                        val navItemColors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = LifeOsColors.Cyan,
-                            selectedTextColor = LifeOsColors.Cyan,
-                            indicatorColor = LifeOsColors.Cyan.copy(alpha = 0.14f),
-                            unselectedIconColor = LifeOsColors.TextSecondary,
-                            unselectedTextColor = LifeOsColors.TextSecondary
-                        )
-                        TopLevelTab.entries.forEach { tab ->
-                            val selected = currentDestination?.hierarchy?.any {
-                                it.route == tab.route
-                            } == true
-                            NavigationBarItem(
-                                selected = selected,
-                                colors = navItemColors,
-                                onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    ) { innerPadding ->
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LifeOsColors.Canvas)
+    ) {
         NavHost(
             navController = navController,
             startDestination = TopLevelTab.TODAY.route,
@@ -214,9 +155,7 @@ fun LifeOsAppShell(
             popExitTransition = {
                 fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+            modifier = Modifier.fillMaxSize()
         ) {
             composable(TopLevelTab.TODAY.route) {
                 val todayViewModel: TodayViewModel = hiltViewModel()
@@ -257,6 +196,7 @@ fun LifeOsAppShell(
                 SleepScreen(
                     uiState = sleepState,
                     onSelectDate = sleepViewModel::selectDate,
+                    onSelectWindowDays = sleepViewModel::selectWindowDays,
                     onRefreshToday = sleepViewModel::refreshTodaySleep,
                     onConfirmNight = { night -> sleepViewModel.confirmNight(night.id) },
                     onOpenEditor = sleepViewModel::openEditor,
@@ -271,6 +211,7 @@ fun LifeOsAppShell(
                 ScreenTimeScreen(
                     uiState = screenState,
                     onSelectDate = screenViewModel::selectDate,
+                    onSelectWindowDays = screenViewModel::selectWindowDays,
                     onRefreshNow = screenViewModel::refreshNow,
                     onResumeCheck = screenViewModel::onResumeCheck,
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
@@ -281,13 +222,10 @@ fun LifeOsAppShell(
                 val journalState by journalViewModel.uiState.collectAsStateWithLifecycle()
                 JournalScreen(
                     uiState = journalState,
-                    onPreviousDay = journalViewModel::selectPreviousDay,
                     onSelectDate = journalViewModel::selectDate,
-                    onSelectToday = journalViewModel::selectToday,
                     onAnswerChanged = journalViewModel::onAnswerChanged,
                     onFreeTextChanged = journalViewModel::onFreeTextChanged,
                     onSelectMood = journalViewModel::onSelectMood,
-                    onSave = journalViewModel::saveEntry,
                     onMediaPicked = journalViewModel::onMediaPicked,
                     onFilePicked = journalViewModel::onFilePicked,
                     onOpenAttachment = journalViewModel::openAttachment,
@@ -304,8 +242,7 @@ fun LifeOsAppShell(
                     onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
                     onOpenDriveBackup = { navController.navigate(NestedRoutes.DRIVE_BACKUP) },
                     onOpenDataExport = { navController.navigate(NestedRoutes.DATA_EXPORT) },
-                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
-                    onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) }
+                    onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) }
                 )
             }
             composable(NestedRoutes.TASK_TEMPLATES) {
@@ -377,14 +314,6 @@ fun LifeOsAppShell(
                     onBack = { navController.popBackStack() }
                 )
             }
-            composable(NestedRoutes.DIAGNOSTICS) {
-                val diagnosticsViewModel: DiagnosticsViewModel = hiltViewModel()
-                val diagnosticsState by diagnosticsViewModel.uiState.collectAsStateWithLifecycle()
-                DiagnosticsScreen(
-                    uiState = diagnosticsState,
-                    onBack = { navController.popBackStack() }
-                )
-            }
             composable(NestedRoutes.WEEKLY_TRENDS) {
                 val trendsViewModel: WeeklyTrendsViewModel = hiltViewModel()
                 val trendsState by trendsViewModel.uiState.collectAsStateWithLifecycle()
@@ -394,6 +323,73 @@ fun LifeOsAppShell(
                     onSelectDate = trendsViewModel::selectDate,
                     onBack = { navController.popBackStack() }
                 )
+            }
+        }
+
+        // Floating Obsidian Glassmorphic Pill Bottom Dock matching Stitch OLED
+        if (isTopLevel) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(32.dp),
+                    color = Color(0xEB0D111A),
+                    border = BorderStroke(1.dp, Color(0xFF232E45)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TopLevelTab.entries.forEach { tab ->
+                            val selected = currentDestination?.hierarchy?.any {
+                                it.route == tab.route
+                            } == true
+                            Surface(
+                                shape = RoundedCornerShape(26.dp),
+                                color = if (selected) LifeOsColors.Cyan else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .pressScaleClickable {
+                                        navController.navigate(tab.route) {
+                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                saveState = true
+                                            }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    }
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(vertical = 7.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) Color.Black else LifeOsColors.TextSecondary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.Black else LifeOsColors.TextSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -410,8 +406,7 @@ private fun MoreTabScreen(
     onOpenJournalQuestions: () -> Unit,
     onOpenDriveBackup: () -> Unit,
     onOpenDataExport: () -> Unit,
-    onOpenSetupHealth: () -> Unit,
-    onOpenDiagnostics: () -> Unit
+    onOpenSetupHealth: () -> Unit
 ) {
     val context = LocalContext.current
     val healthStatus = remember { DeviceHealthChecker.check(context) }
@@ -447,10 +442,10 @@ private fun MoreTabScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Sleek Obsidian Profile Hero Card matching Stitch Workspace
+            // 1. Sleek Obsidian Profile Hero Card
             item(key = "profile_hero") {
                 Box(
                     modifier = Modifier
@@ -458,15 +453,12 @@ private fun MoreTabScreen(
                         .clip(RoundedCornerShape(24.dp))
                         .background(
                             Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFF0A1B2A),
-                                    LifeOsColors.SurfaceCard
-                                )
+                                colors = listOf(Color(0xFF061B26), LifeOsColors.SurfaceCard)
                             )
                         )
                         .border(
                             1.dp,
-                            LifeOsColors.Cyan.copy(alpha = 0.2f),
+                            LifeOsColors.Cyan.copy(alpha = 0.25f),
                             RoundedCornerShape(24.dp)
                         )
                         .padding(18.dp)
@@ -481,7 +473,7 @@ private fun MoreTabScreen(
                                 modifier = Modifier
                                     .size(56.dp)
                                     .clip(CircleShape)
-                                    .border(2.dp, LifeOsColors.Cyan.copy(alpha = 0.8f), CircleShape)
+                                    .border(2.dp, LifeOsColors.Cyan.copy(alpha = 0.85f), CircleShape)
                                     .background(LifeOsColors.SurfaceElevated),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -556,7 +548,7 @@ private fun MoreTabScreen(
                 }
             }
 
-            // 2. 2x2 Bento Quick Hub Grid (Task Rituals, Journal Prompts, Drive Sync, Sensors)
+            // 2. 2x2 Bento Quick Hub Grid
             item(key = "bento_row_1") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -606,14 +598,14 @@ private fun MoreTabScreen(
                         badge = if (sensorsReady) "All Ready" else "Review",
                         badgeColor = if (sensorsReady) LifeOsColors.Emerald else LifeOsColors.Amber,
                         title = "Sensors",
-                        subtitle = "Permissions & health",
+                        subtitle = "Health Connect & access",
                         onClick = onOpenSetupHealth,
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            // 3. Compact Unified Preferences & Data Card (ZERO Encryption Recovery!)
+            // 3. Compact Unified Preferences & Data Card (ZERO Diagnostics / ZERO Encryption clutter!)
             item(key = "preferences_data_card") {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
@@ -689,15 +681,6 @@ private fun MoreTabScreen(
 
                         HorizontalDivider(thickness = 1.dp, color = LifeOsColors.Divider)
 
-                        CompactActionRow(
-                            icon = Icons.Rounded.QueryStats,
-                            accent = LifeOsColors.TextPrimary,
-                            title = "Diagnostics",
-                            onClick = onOpenDiagnostics
-                        )
-
-                        HorizontalDivider(thickness = 1.dp, color = LifeOsColors.Divider)
-
                         CompactSwitchRow(
                             icon = Icons.Rounded.Lock,
                             accent = LifeOsColors.Emerald,
@@ -708,10 +691,6 @@ private fun MoreTabScreen(
                         )
                     }
                 }
-            }
-
-            item(key = "more_bottom_spacer") {
-                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }

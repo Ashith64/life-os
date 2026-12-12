@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -42,6 +43,7 @@ data class AppUsageDisplayItem(
 data class ScreenTimeUiState(
     val todayDate: String = "",
     val selectedDate: String = "",
+    val windowDays: Int = 7,
     val hasUsageAccess: Boolean = false,
     val totalAppForegroundMs: Long = 0L,
     val totalScreenOnMs: Long = 0L,
@@ -62,6 +64,7 @@ class ScreenTimeViewModel @Inject constructor(
 
     private val hasUsageAccessFlow = MutableStateFlow(usageStatsReader.hasUsageAccess())
     private val selectedDateOverrideFlow = MutableStateFlow<String?>(null)
+    private val windowDaysFlow = MutableStateFlow(7)
     private val resolvedLabelsFlow = MutableStateFlow<Map<String, String>>(emptyMap())
     private val liveTodayUsageFlow = MutableStateFlow<Map<String, Long>>(emptyMap())
 
@@ -69,22 +72,23 @@ class ScreenTimeViewModel @Inject constructor(
         refreshLiveCurboxUsage()
     }
 
-    private val dateWindowFlow = preferencesRepository.preferences
-        .map { prefs ->
-            val nowMs = System.currentTimeMillis()
-            val tzOffsetMin = ZoneId.systemDefault().rules
-                .getOffset(Instant.ofEpochMilli(nowMs))
-                .totalSeconds / 60
-            val today = DayCutoff.deriveLocalDate(nowMs, tzOffsetMin, prefs.dayCutoffHour)
-            val start = LocalDate.parse(today)
-                .minusDays(6L)
-                .format(DateTimeFormatter.ISO_LOCAL_DATE)
-            start to today
-        }
-        .distinctUntilChanged()
+    private val dateWindowFlow = combine(
+        preferencesRepository.preferences.map { it.dayCutoffHour }.distinctUntilChanged(),
+        windowDaysFlow
+    ) { cutoffHour, windowDays ->
+        val nowMs = System.currentTimeMillis()
+        val tzOffsetMin = ZoneId.systemDefault().rules
+            .getOffset(Instant.ofEpochMilli(nowMs))
+            .totalSeconds / 60
+        val today = DayCutoff.deriveLocalDate(nowMs, tzOffsetMin, cutoffHour)
+        val start = LocalDate.parse(today)
+            .minusDays((windowDays - 1).toLong())
+            .format(DateTimeFormatter.ISO_LOCAL_DATE)
+        Triple(start, today, windowDays)
+    }.distinctUntilChanged()
 
     val uiState: StateFlow<ScreenTimeUiState> = dateWindowFlow
-        .flatMapLatest { (startDate, todayDate) ->
+        .flatMapLatest { (startDate, todayDate, windowDays) ->
             combine(
                 dailyRollupRepository.observeRollupsInRange(startDate, todayDate)
                     .onEach { rollups -> prefetchAppLabels(rollups) },
@@ -94,25 +98,51 @@ class ScreenTimeViewModel @Inject constructor(
                 liveTodayUsageFlow
             ) { rollups, selectedOverride, hasUsageAccess, labelMap, liveToday ->
                 val rollupByDate = rollups.associateBy { it.localDate }
-                val windowDates = buildWindowDates(startDate, 7)
                 val effectiveSelected = selectedOverride
-                    ?.takeIf { it in windowDates }
+                    ?.takeIf { it <= todayDate }
                     ?: todayDate
 
                 val liveTodayTotalMs = liveToday.values.sum()
-                val weeklyBars = windowDates.map { dateStr ->
-                    val localDate = LocalDate.parse(dateStr)
-                    val shortDay = localDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
-                    val barDuration = if (dateStr == todayDate && liveTodayTotalMs > 0L) {
-                        liveTodayTotalMs
-                    } else {
-                        rollupByDate[dateStr]?.totalAppForegroundMs ?: 0L
+                val weeklyBars = if (windowDays >= 365) {
+                    val currentYm = YearMonth.from(LocalDate.parse(todayDate))
+                    val months = List(12) { offset -> currentYm.minusMonths((11 - offset).toLong()) }
+                    val byYm = rollups.groupBy { YearMonth.from(LocalDate.parse(it.localDate)) }
+                    months.mapIndexed { idx, ym ->
+                        val durations = byYm[ym].orEmpty().mapNotNull { m ->
+                            val dur = if (m.localDate == todayDate && liveTodayTotalMs > 0L) {
+                                liveTodayTotalMs
+                            } else {
+                                m.totalAppForegroundMs
+                            }
+                            dur.takeIf { it > 0L }
+                        }
+                        val avg = if (durations.isNotEmpty()) durations.average().toLong() else 0L
+                        val label = if (idx % 2 == 0 || idx == 11) {
+                            ym.month.getDisplayName(TextStyle.SHORT, Locale.US)
+                        } else ""
+                        WeeklyBarDayItem(localDate = ym.toString(), shortLabel = label, durationMs = avg)
                     }
-                    WeeklyBarDayItem(
-                        localDate = dateStr,
-                        shortLabel = shortDay,
-                        durationMs = barDuration
-                    )
+                } else {
+                    val windowDates = buildWindowDates(startDate, windowDays)
+                    windowDates.mapIndexed { idx, dateStr ->
+                        val localDate = LocalDate.parse(dateStr)
+                        val label = when {
+                            windowDays <= 7 -> localDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+                            else -> if (idx % 5 == 0 || idx == windowDays - 1) {
+                                "${localDate.monthValue}/${localDate.dayOfMonth}"
+                            } else ""
+                        }
+                        val barDuration = if (dateStr == todayDate && liveTodayTotalMs > 0L) {
+                            liveTodayTotalMs
+                        } else {
+                            rollupByDate[dateStr]?.totalAppForegroundMs ?: 0L
+                        }
+                        WeeklyBarDayItem(
+                            localDate = dateStr,
+                            shortLabel = label,
+                            durationMs = barDuration
+                        )
+                    }
                 }
 
                 val selectedRollup = rollupByDate[effectiveSelected]
@@ -141,6 +171,7 @@ class ScreenTimeViewModel @Inject constructor(
                 ScreenTimeUiState(
                     todayDate = todayDate,
                     selectedDate = effectiveSelected,
+                    windowDays = windowDays,
                     hasUsageAccess = hasUsageAccess,
                     totalAppForegroundMs = if (useLiveToday) liveTodayTotalMs else (selectedRollup?.totalAppForegroundMs ?: 0L),
                     totalScreenOnMs = selectedRollup?.totalScreenOnMs ?: 0L,
@@ -156,7 +187,13 @@ class ScreenTimeViewModel @Inject constructor(
             initialValue = ScreenTimeUiState()
         )
 
+    fun selectWindowDays(days: Int) {
+        if (days !in setOf(7, 30, 365)) return
+        windowDaysFlow.value = days
+    }
+
     fun selectDate(localDate: String) {
+        if (localDate.length == 7) return
         selectedDateOverrideFlow.value = localDate
     }
 

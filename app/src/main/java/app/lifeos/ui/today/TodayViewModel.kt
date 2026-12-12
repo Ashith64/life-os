@@ -276,6 +276,12 @@ class TodayViewModel @Inject constructor(
         val sleepVerified = rollup.sleepVerified == true
         val sleepSubtitle = when {
             sleepDurationMs == null -> "No sleep logged"
+            rollup.sleepBedTs != null && rollup.sleepWakeTs != null -> {
+                val zone = ZoneId.systemDefault()
+                val bed = Instant.ofEpochMilli(rollup.sleepBedTs).atZone(zone).format(AMPM_TIME_FORMATTER)
+                val wake = Instant.ofEpochMilli(rollup.sleepWakeTs).atZone(zone).format(AMPM_TIME_FORMATTER)
+                "$bed -> $wake"
+            }
             sleepVerified -> "Verified"
             else -> "Estimate"
         }
@@ -345,6 +351,8 @@ class TodayViewModel @Inject constructor(
 
     private companion object {
         val SYNC_TIME_FORMATTER: DateTimeFormatter =
-            DateTimeFormatter.ofPattern("dd MMM, HH:mm", Locale.US)
+            DateTimeFormatter.ofPattern("MM/dd, h:mm a", Locale.US)
+        val AMPM_TIME_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("h:mm a", Locale.US)
     }
 }

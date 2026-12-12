@@ -21,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.lifeos.ui.components.LifeOsFormatters
+import app.lifeos.ui.theme.LifeOsColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -69,7 +71,13 @@ fun SleepEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Sleep ($nightDate)") },
+        containerColor = LifeOsColors.SurfaceCard,
+        title = {
+            Text(
+                text = "Edit Sleep (${LifeOsFormatters.formatDisplayDate(nightDate)})",
+                color = LifeOsColors.TextPrimary
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TimeStepperRow(
@@ -162,4 +170,4 @@ private fun formatDateTime(tsUtc: Long, zone: ZoneId): String =
         .format(DATE_TIME_FORMATTER)
 
 private val DATE_TIME_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("EEE HH:mm", Locale.US)
+    DateTimeFormatter.ofPattern("EEE h:mm a", Locale.US)

@@ -1,5 +1,11 @@
 package app.lifeos.ui.today
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,9 +32,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
@@ -38,7 +41,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -50,6 +52,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,20 +68,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.lifeos.R
 import app.lifeos.core.checkins.CheckInRecord
 import app.lifeos.core.db.entity.TaskInstanceEntity
 import app.lifeos.core.motivation.MotivationEngine
 import app.lifeos.core.tasks.TaskStatus
 import app.lifeos.ui.components.CapsuleProgressBar
+import app.lifeos.ui.components.LifeOsFormatters
 import app.lifeos.ui.components.ObsidianSplineChart
 import app.lifeos.ui.components.SleepArcGauge
 import app.lifeos.ui.screen.WeeklyBarDayItem
@@ -112,24 +114,32 @@ fun TodayScreen(
     modifier: Modifier = Modifier
 ) {
     var extraTaskInput by rememberSaveable { mutableStateOf("") }
+    var showAddTaskSheet by rememberSaveable { mutableStateOf(false) }
     var showCheckInSheet by rememberSaveable { mutableStateOf(false) }
 
     val glance = uiState.glance
     val greeting = remember(userName) { MotivationEngine.greetingNow(userName) }
     val slogan = remember(motivationTags) { MotivationEngine.sloganForDay(motivationTags) }
     val stepFormatter = remember { NumberFormat.getIntegerInstance(Locale.US) }
+    val formattedToday = remember(uiState.todayDate) {
+        LifeOsFormatters.formatDisplayDate(uiState.todayDate).ifEmpty { "TODAY" }
+    }
 
     val sleepProgress = remember(glance.sleepDurationFormatted) {
         parseSleepProgressFraction(glance.sleepDurationFormatted)
-    }
-    val sleepGoalPct = remember(sleepProgress) {
-        (sleepProgress * 100f).toInt().coerceIn(0, 100)
     }
     val tasksProgress = remember(glance.tasksDoneCount, glance.tasksTotalCount) {
         if (glance.tasksTotalCount > 0) {
             (glance.tasksDoneCount.toFloat() / glance.tasksTotalCount.toFloat()).coerceIn(0f, 1f)
         } else {
             0f
+        }
+    }
+    val tasksPct = remember(glance.tasksDoneCount, glance.tasksTotalCount) {
+        if (glance.tasksTotalCount > 0) {
+            ((glance.tasksDoneCount.toFloat() / glance.tasksTotalCount.toFloat()) * 100f).toInt()
+        } else {
+            0
         }
     }
     val screenSparklinePoints = remember(uiState.weeklyTrendsPreview.dailyPoints) {
@@ -141,6 +151,7 @@ fun TodayScreen(
             )
         }
     }
+    val latestCheckIn = uiState.todayCheckIns.lastOrNull()
     val reversedCheckIns = remember(uiState.todayCheckIns) { uiState.todayCheckIns.asReversed() }
 
     Box(
@@ -152,10 +163,15 @@ fun TodayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = 104.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Compact Utility Top Row (Logo + Date left | Drive + Trends right)
+            // 1. Minimal OLED Brand Utility Bar (MM/dd/yyyy + Drive + Trends)
             item(key = "header_utility", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -170,7 +186,7 @@ fun TodayScreen(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .border(1.dp, LifeOsColors.HairlineBorder, CircleShape)
+                                .border(1.dp, LifeOsColors.Cyan.copy(alpha = 0.45f), CircleShape)
                                 .background(LifeOsColors.SurfaceCard),
                             contentAlignment = Alignment.Center
                         ) {
@@ -188,12 +204,12 @@ fun TodayScreen(
                             border = BorderStroke(1.dp, LifeOsColors.HairlineBorder)
                         ) {
                             Text(
-                                text = uiState.todayDate.ifEmpty { "TODAY" },
+                                text = formattedToday,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = LifeOsColors.TextSecondary,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                             )
                         }
                     }
@@ -243,8 +259,8 @@ fun TodayScreen(
 
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = LifeOsColors.SurfaceCard,
-                            border = BorderStroke(1.dp, LifeOsColors.Cyan.copy(alpha = 0.35f)),
+                            color = LifeOsColors.Cyan.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, LifeOsColors.Cyan.copy(alpha = 0.45f)),
                             modifier = Modifier.pressScaleClickable(onClick = onOpenWeeklyTrends)
                         ) {
                             Row(
@@ -261,7 +277,7 @@ fun TodayScreen(
                                 Text(
                                     text = "Trends",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = LifeOsColors.TextPrimary
+                                    color = LifeOsColors.Cyan
                                 )
                             }
                         }
@@ -269,7 +285,7 @@ fun TodayScreen(
                 }
             }
 
-            // 2. Full-Width Unobstructed Greeting + Slogan (zero truncation/overlap)
+            // 2. Full-Width Unobstructed Greeting + Glowing Slogan
             item(key = "greeting_hero", contentType = "greeting") {
                 Column(
                     modifier = Modifier
@@ -305,7 +321,7 @@ fun TodayScreen(
                                     .clip(RoundedCornerShape(50))
                                     .background(
                                         Brush.verticalGradient(
-                                            listOf(LifeOsColors.Indigo, LifeOsColors.Cyan)
+                                            listOf(LifeOsColors.Cyan, LifeOsColors.Indigo)
                                         )
                                     )
                             )
@@ -321,7 +337,7 @@ fun TodayScreen(
                 }
             }
 
-            // 3. Asymmetric Bento Hero: Left = Sleep Arc Gauge, Right = Screen Time + Steps
+            // 3. Asymmetric Vivid OLED Bento Hero
             item(key = "bento_hero", contentType = "bento_hero") {
                 Row(
                     modifier = Modifier
@@ -329,19 +345,27 @@ fun TodayScreen(
                         .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = LifeOsColors.SurfaceCard,
-                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                    // Left Ambient Sleep Arc Card
+                    Box(
                         modifier = Modifier
                             .weight(0.50f)
                             .fillMaxHeight()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(Color(0xFF061B26), LifeOsColors.SurfaceCard)
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                LifeOsColors.Cyan.copy(alpha = 0.25f),
+                                RoundedCornerShape(24.dp)
+                            )
                             .pressScaleClickable(onClick = onOpenSleep)
+                            .padding(16.dp)
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(16.dp),
+                            modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.SpaceBetween,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -350,38 +374,24 @@ fun TodayScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.NightsStay,
-                                        contentDescription = null,
-                                        tint = LifeOsColors.Cyan,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "SLEEP",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LifeOsColors.TextSecondary
-                                    )
-                                }
                                 Text(
-                                    text = if (glance.sleepVerified) "Verified" else "Est",
+                                    text = "SLEEP",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (glance.sleepVerified) {
-                                        LifeOsColors.Emerald
-                                    } else {
-                                        LifeOsColors.Cyan
-                                    }
+                                    color = LifeOsColors.TextSecondary
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.NightsStay,
+                                    contentDescription = null,
+                                    tint = LifeOsColors.Cyan,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             SleepArcGauge(
                                 progress = sleepProgress,
-                                size = 122.dp,
+                                size = 120.dp,
                                 strokeWidth = 10.dp,
                                 startColor = LifeOsColors.Indigo,
                                 endColor = LifeOsColors.Cyan
@@ -397,11 +407,13 @@ fun TodayScreen(
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = if (sleepGoalPct > 0) "$sleepGoalPct% goal" else "No log",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        color = LifeOsColors.TextSecondary
+                                        text = if (glance.sleepVerified) "Verified" else "Estimate",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (glance.sleepVerified) {
+                                            LifeOsColors.Emerald
+                                        } else {
+                                            LifeOsColors.Cyan
+                                        }
                                     )
                                 }
                             }
@@ -420,38 +432,46 @@ fun TodayScreen(
                         }
                     }
 
+                    // Right Stacked Screen Time & Steps
                     Column(
                         modifier = Modifier
                             .weight(0.50f)
                             .fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = LifeOsColors.SurfaceCard,
-                            border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(Color(0xFF1F1406), LifeOsColors.SurfaceCard)
+                                    )
+                                )
+                                .border(
+                                    1.dp,
+                                    LifeOsColors.Amber.copy(alpha = 0.25f),
+                                    RoundedCornerShape(22.dp)
+                                )
                                 .pressScaleClickable(onClick = onOpenScreenTime)
+                                .padding(14.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Text(
+                                        text = "SCREEN",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LifeOsColors.TextSecondary
+                                    )
                                     Icon(
                                         imageVector = Icons.Rounded.PhoneAndroid,
                                         contentDescription = null,
                                         tint = LifeOsColors.Amber,
                                         modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "SCREEN TIME",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LifeOsColors.TextSecondary
                                     )
                                 }
 
@@ -461,7 +481,7 @@ fun TodayScreen(
                                         fontFeatureSettings = "tnum"
                                     ),
                                     fontWeight = FontWeight.Bold,
-                                    color = LifeOsColors.TextPrimary,
+                                    color = LifeOsColors.Amber,
                                     maxLines = 1
                                 )
 
@@ -472,46 +492,46 @@ fun TodayScreen(
                                         lineStartColor = LifeOsColors.Amber,
                                         lineEndColor = LifeOsColors.AmberLight,
                                         onSelectDate = { onOpenScreenTime() },
-                                        chartHeight = 42.dp,
+                                        chartHeight = 40.dp,
                                         showAxisTicks = false,
                                         showDayLabels = false
-                                    )
-                                } else {
-                                    Text(
-                                        text = uiState.weeklyTrendsPreview.screenTime.deltaText ?: "Tap for app breakdown",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LifeOsColors.Amber,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = LifeOsColors.SurfaceCard,
-                            border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(Color(0xFF061E14), LifeOsColors.SurfaceCard)
+                                    )
+                                )
+                                .border(
+                                    1.dp,
+                                    LifeOsColors.Emerald.copy(alpha = 0.25f),
+                                    RoundedCornerShape(22.dp)
+                                )
+                                .padding(14.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
-                                        contentDescription = null,
-                                        tint = LifeOsColors.Emerald,
-                                        modifier = Modifier.size(14.dp)
-                                    )
                                     Text(
                                         text = "STEPS",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = LifeOsColors.TextSecondary
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                                        contentDescription = null,
+                                        tint = LifeOsColors.Emerald,
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
 
@@ -550,73 +570,55 @@ fun TodayScreen(
                 }
             }
 
-            // 4. Quick Check-In Launcher Row
-            item(key = "checkin_launcher", contentType = "checkin_launcher") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = LifeOsColors.SurfaceCard,
-                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pressScaleClickable { showCheckInSheet = true }
-                ) {
+            // 4. Redesigned Interactive Daily Check-in Neon Strip (Mood / Energy / Stress pills)
+            item(key = "checkin_pulse_strip", contentType = "checkin_launcher") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(LifeOsColors.Cyan.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Mood,
-                                    contentDescription = null,
-                                    tint = LifeOsColors.Cyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Quick Check-In",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = LifeOsColors.TextPrimary
-                                )
-                                Text(
-                                    text = if (glance.checkInCount > 0) {
-                                        "${glance.checkInCount} today • ${glance.moodEnergySummary}"
-                                    } else {
-                                        "Log mood, energy & stress in 3 taps"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = LifeOsColors.TextSecondary
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = LifeOsColors.Cyan.copy(alpha = 0.16f)
-                        ) {
-                            Text(
-                                text = "Log",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = LifeOsColors.Cyan,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
-                            )
-                        }
+                        Text(
+                            text = "Daily Check-in",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LifeOsColors.TextPrimary
+                        )
+                        Text(
+                            text = if (glance.checkInCount > 0) "${glance.checkInCount} logged • Update" else "Tap to log",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LifeOsColors.Cyan,
+                            modifier = Modifier.pressScaleClickable { showCheckInSheet = true }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CheckInMetricPill(
+                            label = "Mood",
+                            valueText = latestCheckIn?.mood?.let { "$it/5" },
+                            dotColor = LifeOsColors.Cyan,
+                            onClick = { showCheckInSheet = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CheckInMetricPill(
+                            label = "Energy",
+                            valueText = latestCheckIn?.energy?.let { "$it/5" },
+                            dotColor = LifeOsColors.Emerald,
+                            onClick = { showCheckInSheet = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CheckInMetricPill(
+                            label = "Stress",
+                            valueText = latestCheckIn?.stress?.let { "$it/5" },
+                            dotColor = LifeOsColors.Amber,
+                            onClick = { showCheckInSheet = true },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -626,8 +628,8 @@ fun TodayScreen(
                 item(key = "missed_yesterday", contentType = "missed_yesterday") {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = LifeOsColors.Coral.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, LifeOsColors.Coral.copy(alpha = 0.35f)),
+                        color = LifeOsColors.Coral.copy(alpha = 0.09f),
+                        border = BorderStroke(1.dp, LifeOsColors.Coral.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -642,7 +644,7 @@ fun TodayScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "${uiState.missedYesterdayTasks.size} carried over from ${uiState.yesterdayDate}",
+                                text = "${uiState.missedYesterdayTasks.size} carried over from ${LifeOsFormatters.formatDisplayDate(uiState.yesterdayDate)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LifeOsColors.Coral
                             )
@@ -651,53 +653,86 @@ fun TodayScreen(
                 }
             }
 
-            // 6. Tasks Card Header + Capsule Completion Bar
+            // 6. Redesigned Tasks Header with Analytics Pill + Cyan '+' Quick-Add FAB
             item(key = "tasks_header", contentType = "tasks_header") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                            .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "TODAY'S TASKS",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = LifeOsColors.TextSecondary
-                        )
-                        Text(
-                            text = "${glance.tasksDoneCount}/${glance.tasksTotalCount}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            fontWeight = FontWeight.SemiBold,
-                            color = LifeOsColors.Emerald
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Tasks",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = LifeOsColors.TextPrimary
+                            )
+                            val streak = uiState.weeklyTrendsPreview.taskStreakDays
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = LifeOsColors.Emerald.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, LifeOsColors.Emerald.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = if (streak > 0) "$tasksPct% • ${streak}d streak" else "$tasksPct% done",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.Emerald,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = LifeOsColors.Cyan,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .pressScaleClickable { showAddTaskSheet = true }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Add task",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
+
                     CapsuleProgressBar(
                         progress = tasksProgress,
                         startColor = LifeOsColors.Emerald,
                         endColor = LifeOsColors.EmeraldLight,
-                        height = 6.dp
+                        height = 5.dp
                     )
                 }
             }
 
-            // 7. Flat 120fps LazyColumn Task Items
+            // 7. Sleek Capsule Task Rows
             if (uiState.todayTasks.isEmpty()) {
                 item(key = "tasks_empty", contentType = "tasks_empty") {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(24.dp),
                         color = LifeOsColors.SurfaceCard,
                         border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressScaleClickable { showAddTaskSheet = true }
                     ) {
                         Text(
-                            text = "No tasks scheduled yet. Add a quick focus task below.",
+                            text = "No tasks today yet. Tap + to create your first focus item.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LifeOsColors.TextSecondary,
-                            modifier = Modifier.padding(16.dp)
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
                         )
                     }
                 }
@@ -707,7 +742,7 @@ fun TodayScreen(
                     key = { _, item -> item.id },
                     contentType = { _, _ -> "task_row" }
                 ) { _, task ->
-                    ObsidianTaskRow(
+                    ObsidianCapsuleTaskRow(
                         task = task,
                         onToggle = { onToggleTask(task) },
                         onDelete = { onDeleteExtraTask(task.id) }
@@ -715,100 +750,87 @@ fun TodayScreen(
                 }
             }
 
-            // 8. Inline Quick-Add Task Row
-            item(key = "add_extra_task", contentType = "add_task") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = LifeOsColors.SurfaceCard,
-                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        BasicTextField(
-                            value = extraTaskInput,
-                            onValueChange = { extraTaskInput = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = LifeOsColors.TextPrimary
-                            ),
-                            cursorBrush = SolidColor(LifeOsColors.Emerald),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    val trimmed = extraTaskInput.trim()
-                                    if (trimmed.isNotEmpty()) {
-                                        onAddExtraTask(trimmed)
-                                        extraTaskInput = ""
-                                    }
-                                }
-                            ),
-                            decorationBox = { innerTextField ->
-                                if (extraTaskInput.isEmpty()) {
-                                    Text(
-                                        text = "Add a priority task for today...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = LifeOsColors.TextSecondary
-                                    )
-                                }
-                                innerTextField()
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        val canAdd = extraTaskInput.isNotBlank()
-                        Surface(
-                            shape = CircleShape,
-                            color = if (canAdd) LifeOsColors.Emerald else LifeOsColors.TrackSurface,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .pressScaleClickable(enabled = canAdd) {
-                                    val trimmed = extraTaskInput.trim()
-                                    if (trimmed.isNotEmpty()) {
-                                        onAddExtraTask(trimmed)
-                                        extraTaskInput = ""
-                                    }
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Add task",
-                                    tint = if (canAdd) Color.Black else LifeOsColors.TextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 9. Recent Check-ins strip
+            // 8. Recent Check-ins compact log
             if (reversedCheckIns.isNotEmpty()) {
                 item(key = "hdr_checkins", contentType = "header") {
                     Text(
                         text = "RECENT CHECK-INS",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = LifeOsColors.TextSecondary,
                         modifier = Modifier.padding(top = 6.dp, start = 4.dp)
                     )
                 }
                 itemsIndexed(
-                    items = reversedCheckIns.take(4),
+                    items = reversedCheckIns.take(3),
                     key = { _, item -> "checkin_${item.id}" },
                     contentType = { _, _ -> "checkin_row" }
                 ) { _, record ->
                     CheckInCompactRow(record = record)
                 }
             }
+        }
+    }
 
-            item(key = "bottom_spacer") {
-                Spacer(modifier = Modifier.height(12.dp))
+    if (showAddTaskSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAddTaskSheet = false },
+            sheetState = sheetState,
+            containerColor = LifeOsColors.SurfaceCard,
+            contentColor = LifeOsColors.TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "New Focus Task",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = LifeOsColors.TextPrimary
+                )
+                OutlinedTextField(
+                    value = extraTaskInput,
+                    onValueChange = { extraTaskInput = it },
+                    placeholder = { Text("What needs to get done today?", color = LifeOsColors.TextSecondary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LifeOsColors.Cyan,
+                        unfocusedBorderColor = LifeOsColors.HairlineBorder,
+                        focusedContainerColor = LifeOsColors.SurfaceElevated,
+                        unfocusedContainerColor = LifeOsColors.SurfaceElevated,
+                        focusedTextColor = LifeOsColors.TextPrimary,
+                        unfocusedTextColor = LifeOsColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val trimmed = extraTaskInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onAddExtraTask(trimmed)
+                            extraTaskInput = ""
+                            showAddTaskSheet = false
+                        }
+                    },
+                    enabled = extraTaskInput.isNotBlank(),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LifeOsColors.Emerald,
+                        contentColor = Color.Black,
+                        disabledContainerColor = LifeOsColors.TrackSurface,
+                        disabledContentColor = LifeOsColors.TextSecondary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text("Add to Today", fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
     }
@@ -837,20 +859,67 @@ fun TodayScreen(
 }
 
 @Composable
-private fun ObsidianTaskRow(
+private fun CheckInMetricPill(
+    label: String,
+    valueText: String?,
+    dotColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = LifeOsColors.SurfaceCard,
+        border = BorderStroke(
+            1.dp,
+            if (valueText != null) dotColor.copy(alpha = 0.45f) else LifeOsColors.HairlineBorder
+        ),
+        modifier = modifier.pressScaleClickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = valueText?.let { "$label $it" } ?: label,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = LifeOsColors.TextPrimary,
+                maxLines = 1
+            )
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ObsidianCapsuleTaskRow(
     task: TaskInstanceEntity,
     onToggle: () -> Unit,
     onDelete: () -> Unit
 ) {
     val isDone = task.status == TaskStatus.DONE || task.status == TaskStatus.DONE_LATE
     val isMissed = task.status == TaskStatus.MISSED || (task.status == TaskStatus.OPEN && task.daysOverdue > 0)
+    val completedLabel = remember(task.completedTs) {
+        task.completedTs?.let { LifeOsFormatters.formatAmPmTime(it) }
+    }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(50),
         color = LifeOsColors.SurfaceCard,
         border = BorderStroke(
             1.dp,
-            if (isMissed && !isDone) LifeOsColors.Coral.copy(alpha = 0.32f) else LifeOsColors.HairlineBorder
+            when {
+                isDone -> LifeOsColors.Emerald.copy(alpha = 0.25f)
+                isMissed -> LifeOsColors.Coral.copy(alpha = 0.35f)
+                else -> LifeOsColors.HairlineBorder
+            }
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -895,30 +964,35 @@ private fun ObsidianTaskRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (isDone) LifeOsColors.TextSecondary else LifeOsColors.TextPrimary,
                     textDecoration = if (isDone) TextDecoration.LineThrough else null,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (task.daysOverdue > 0 && !isDone) {
-                    Text(
-                        text = "${task.daysOverdue}d overdue",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = LifeOsColors.Coral
-                    )
-                }
+            }
+
+            if (completedLabel != null && isDone) {
+                Text(
+                    text = completedLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = LifeOsColors.Emerald
+                )
+            } else if (task.daysOverdue > 0 && !isDone) {
+                Text(
+                    text = "${task.daysOverdue}d late",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = LifeOsColors.Coral
+                )
             }
 
             if (task.isExtra) {
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = "Delete extra task",
                         tint = LifeOsColors.TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
@@ -931,7 +1005,7 @@ private fun CheckInCompactRow(record: CheckInRecord) {
     val timeLabel = remember(record.tsUtc) {
         Instant.ofEpochMilli(record.tsUtc)
             .atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))
+            .format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))
     }
 
     Surface(
@@ -982,7 +1056,7 @@ private fun CheckInBottomSheetContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "Quick Check-In",
+            text = "Daily Check-In",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
             color = LifeOsColors.TextPrimary
@@ -1038,7 +1112,7 @@ private fun CheckInBottomSheetContent(
         Button(
             onClick = onSubmit,
             enabled = uiState.canSubmitCheckIn,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(50),
             colors = ButtonDefaults.buttonColors(
                 containerColor = LifeOsColors.Cyan,
                 contentColor = Color.Black,

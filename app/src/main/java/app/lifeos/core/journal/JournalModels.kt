@@ -27,7 +27,13 @@ data class DayJournalAttachmentDto(
     @SerialName("size")
     val size: Long,
     @SerialName("sha256")
-    val sha256: String
+    val sha256: String,
+    @SerialName("kind")
+    val kind: String = inferAttachmentKind(relativePath, mime),
+    @SerialName("duration_sec")
+    val durationSec: Long? = parseVoiceDurationSec(relativePath),
+    @SerialName("captured_time_utc")
+    val capturedTimeUtc: String? = parseCapturedTimeFromPath(relativePath)
 )
 
 @Serializable
@@ -96,4 +102,24 @@ object JournalAnswerCodec {
             json.decodeFromString<Map<String, JournalAnswerSnapshot>>(rawJson)
         }.getOrDefault(emptyMap())
     }
+}
+
+internal fun inferAttachmentKind(relativePath: String, mime: String): String = when {
+    mime.startsWith("audio/") || relativePath.contains("/voice_") -> "voice"
+    mime.startsWith("image/") -> "photo"
+    mime.startsWith("video/") -> "video"
+    else -> "document"
+}
+
+internal fun parseVoiceDurationSec(relativePath: String): Long? {
+    val fileName = relativePath.substringAfterLast('/')
+    val match = Regex("""voice_(\d+)s_""").find(fileName) ?: return null
+    return match.groupValues[1].toLongOrNull()
+}
+
+internal fun parseCapturedTimeFromPath(relativePath: String): String? {
+    val fileName = relativePath.substringAfterLast('/')
+    val match = Regex("""_(\d{6})_[a-z0-9]+\.""").find(fileName) ?: return null
+    val hhmmss = match.groupValues[1]
+    return "${hhmmss.substring(0, 2)}:${hhmmss.substring(2, 4)}:${hhmmss.substring(4, 6)}Z"
 }

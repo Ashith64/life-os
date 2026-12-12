@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.lifeos.core.rollups.TrendInsight
 import app.lifeos.core.rollups.TrendInsightTone
+import app.lifeos.ui.components.CapsuleProgressBar
+import app.lifeos.ui.components.LifeOsFormatters
 import app.lifeos.ui.components.ObsidianSplineChart
 import app.lifeos.ui.screen.formatDuration
 import app.lifeos.ui.theme.LifeOsColors
@@ -66,6 +69,10 @@ fun WeeklyTrendsScreen(
     val selectedPoint = uiState.selectedDayPoint
     val selectedSleepMs = uiState.sleepBars.firstOrNull { it.localDate == uiState.selectedDate }?.durationMs ?: 0L
     val selectedScreenMs = uiState.screenBars.firstOrNull { it.localDate == uiState.selectedDate }?.durationMs ?: 0L
+    val formattedRange = remember(uiState.dateRangeLabel) {
+        val parts = uiState.dateRangeLabel.split(" – ")
+        if (parts.size == 2) LifeOsFormatters.formatDisplayDateRange(parts[0], parts[1]) else uiState.dateRangeLabel
+    }
 
     Box(
         modifier = modifier
@@ -79,7 +86,7 @@ fun WeeklyTrendsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Header matching Stitch Analytics & Trends
+            // 1. Header
             item(key = "trends_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -100,9 +107,9 @@ fun WeeklyTrendsScreen(
                             fontWeight = FontWeight.Bold,
                             color = LifeOsColors.TextPrimary
                         )
-                        if (uiState.dateRangeLabel.isNotEmpty()) {
+                        if (formattedRange.isNotEmpty()) {
                             Text(
-                                text = uiState.dateRangeLabel,
+                                text = formattedRange,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFeatureSettings = "tnum"
                                 ),
@@ -175,7 +182,75 @@ fun WeeklyTrendsScreen(
                 }
             }
 
-            // 4. Glowing Sleep Duration Spline Card (Indigo -> Cyan)
+            // 4. Task Completion & Execution Analytics Card
+            item(key = "task_analytics_card", contentType = "task_analytics") {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = LifeOsColors.SurfaceCard,
+                    border = BorderStroke(1.dp, LifeOsColors.Emerald.copy(alpha = 0.28f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Task Completion Analytics",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = LifeOsColors.TextPrimary
+                            )
+                            DeltaBadge(
+                                text = "${report.taskStreakDays}d streak",
+                                accent = LifeOsColors.Emerald
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Text(
+                                text = if (report.taskCompletion.hasEnoughData) {
+                                    report.taskCompletion.formattedValue
+                                } else {
+                                    "${report.tasksCompletedTotal} done"
+                                },
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                color = LifeOsColors.Emerald
+                            )
+                            Text(
+                                text = "${report.tasksCompletedTotal} completed • ${report.tasksOnTimePct}% on-time",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = LifeOsColors.TextSecondary
+                            )
+                        }
+
+                        val barPct = if (report.tasksCompletedTotal > 0) {
+                            (report.tasksOnTimePct / 100f).coerceIn(0f, 1f)
+                        } else 0f
+                        CapsuleProgressBar(
+                            progress = barPct,
+                            startColor = LifeOsColors.Emerald,
+                            endColor = LifeOsColors.EmeraldLight,
+                            height = 7.dp
+                        )
+                    }
+                }
+            }
+
+            // 5. Glowing Sleep Duration Spline Card
             item(key = "sleep_spline", contentType = "chart") {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -239,7 +314,7 @@ fun WeeklyTrendsScreen(
                 }
             }
 
-            // 5. Glowing Screen Time Spline Card (Amber)
+            // 6. Glowing Screen Time Spline Card
             item(key = "screen_spline", contentType = "chart") {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -284,7 +359,7 @@ fun WeeklyTrendsScreen(
                                 }
                             }
                             Text(
-                                text = uiState.selectedDate,
+                                text = LifeOsFormatters.formatDisplayDate(uiState.selectedDate),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFeatureSettings = "tnum"
                                 ),
@@ -304,7 +379,7 @@ fun WeeklyTrendsScreen(
                 }
             }
 
-            // 6. 2x3 Minimalist Tabular Metric Grid (Stitch layout)
+            // 7. 2x3 Minimalist Tabular Metric Grid
             item(key = "grid_row_1", contentType = "grid") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

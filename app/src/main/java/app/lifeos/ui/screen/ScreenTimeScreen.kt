@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,11 +59,23 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.lifeos.ui.components.LifeOsFormatters
 import app.lifeos.ui.components.ObsidianSplineChart
 import app.lifeos.ui.theme.LifeOsColors
 import app.lifeos.ui.theme.pressScaleClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+private data class ScreenWindowTab(val days: Int, val label: String)
+private val SCREEN_TABS = listOf(
+    ScreenWindowTab(7, "7D"),
+    ScreenWindowTab(30, "Monthly"),
+    ScreenWindowTab(365, "Yearly")
+)
 
 private object AppIconMemoryCache {
     private val cache = LruCache<String, ImageBitmap>(120)
@@ -82,6 +93,7 @@ private object AppIconMemoryCache {
 fun ScreenTimeScreen(
     uiState: ScreenTimeUiState,
     onSelectDate: (String) -> Unit,
+    onSelectWindowDays: (Int) -> Unit,
     onRefreshNow: () -> Unit,
     onResumeCheck: () -> Unit,
     onOpenSetupHealth: () -> Unit,
@@ -102,6 +114,18 @@ fun ScreenTimeScreen(
 
     val displayedTotalMs = maxOf(uiState.totalScreenOnMs, uiState.totalAppForegroundMs)
     val topApp = uiState.topApps.firstOrNull()
+    val ribbonDays = remember(uiState.todayDate) {
+        val anchor = runCatching { LocalDate.parse(uiState.todayDate) }.getOrNull() ?: LocalDate.now()
+        List(7) { idx ->
+            val d = anchor.minusDays((6 - idx).toLong())
+            d.format(DateTimeFormatter.ISO_LOCAL_DATE) to d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+        }
+    }
+
+    val avgDurationMs = remember(uiState.weeklyBars) {
+        val nonZero = uiState.weeklyBars.map { it.durationMs }.filter { it > 0L }
+        if (nonZero.isNotEmpty()) nonZero.average().toLong() else 0L
+    }
 
     Box(
         modifier = modifier
@@ -112,7 +136,7 @@ fun ScreenTimeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Minimal Editorial Header
@@ -124,8 +148,8 @@ fun ScreenTimeScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "ATTENTION",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "ATTENTION • ${LifeOsFormatters.formatDisplayDate(uiState.selectedDate.ifEmpty { uiState.todayDate })}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = LifeOsColors.Amber
                         )
                         Text(
@@ -155,38 +179,36 @@ fun ScreenTimeScreen(
             }
 
             // 2. 7-Day Circular Pill Ribbon
-            if (uiState.weeklyBars.isNotEmpty()) {
-                item(key = "screen_day_ribbon", contentType = "ribbon") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        uiState.weeklyBars.forEach { day ->
-                            val selected = day.localDate == uiState.selectedDate
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (selected) LifeOsColors.Amber else LifeOsColors.SurfaceCard
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) LifeOsColors.Amber else LifeOsColors.HairlineBorder,
-                                        CircleShape
-                                    )
-                                    .pressScaleClickable { onSelectDate(day.localDate) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = day.shortLabel.take(3),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.Black else LifeOsColors.TextSecondary,
-                                    maxLines = 1
+            item(key = "screen_day_ribbon", contentType = "ribbon") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ribbonDays.forEach { (dateIso, dayShort) ->
+                        val selected = dateIso == uiState.selectedDate
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) LifeOsColors.Amber else LifeOsColors.SurfaceCard
                                 )
-                            }
+                                .border(
+                                    1.dp,
+                                    if (selected) LifeOsColors.Amber else LifeOsColors.HairlineBorder,
+                                    CircleShape
+                                )
+                                .pressScaleClickable { onSelectDate(dateIso) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = dayShort.take(3),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.Black else LifeOsColors.TextSecondary,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -237,7 +259,7 @@ fun ScreenTimeScreen(
                 }
             }
 
-            // 4. Ambient Amber Hero + 7D Spline Card
+            // 4. Ambient Amber Hero + [7D | Monthly | Yearly] Spline Card
             item(key = "screen_hero_spline", contentType = "chart") {
                 Box(
                     modifier = Modifier
@@ -245,15 +267,12 @@ fun ScreenTimeScreen(
                         .clip(RoundedCornerShape(24.dp))
                         .background(
                             Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFF1F160A),
-                                    LifeOsColors.SurfaceCard
-                                )
+                                colors = listOf(Color(0xFF241505), LifeOsColors.SurfaceCard)
                             )
                         )
                         .border(
                             1.dp,
-                            LifeOsColors.Amber.copy(alpha = 0.22f),
+                            LifeOsColors.Amber.copy(alpha = 0.25f),
                             RoundedCornerShape(24.dp)
                         )
                         .padding(18.dp)
@@ -264,13 +283,72 @@ fun ScreenTimeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = uiState.selectedDate.ifEmpty { "Daily Screen" },
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = LifeOsColors.TextSecondary
-                            )
+                            Column {
+                                Text(
+                                    text = LifeOsFormatters.formatDisplayDate(uiState.selectedDate.ifEmpty { "Daily Screen" }),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.TextSecondary
+                                )
+                                Text(
+                                    text = "Period avg: ${formatDuration(avgDurationMs)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.AmberLight
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .background(LifeOsColors.SurfaceElevated, RoundedCornerShape(50))
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                SCREEN_TABS.forEach { tab ->
+                                    val selected = uiState.windowDays == tab.days
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (selected) LifeOsColors.Amber else Color.Transparent,
+                                        modifier = Modifier.pressScaleClickable { onSelectWindowDays(tab.days) }
+                                    ) {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) Color.Black else LifeOsColors.TextSecondary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            AnimatedContent(
+                                targetState = formatDuration(displayedTotalMs),
+                                transitionSpec = {
+                                    fadeIn(tween(200, easing = FastOutSlowInEasing))
+                                        .togetherWith(fadeOut(tween(140)))
+                                },
+                                label = "screenTotal"
+                            ) { totalText ->
+                                Text(
+                                    text = totalText,
+                                    fontSize = 36.sp,
+                                    lineHeight = 40.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LifeOsColors.TextPrimary,
+                                    style = MaterialTheme.typography.displaySmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                            }
 
                             if (topApp != null) {
                                 Surface(
@@ -288,26 +366,6 @@ fun ScreenTimeScreen(
                                     )
                                 }
                             }
-                        }
-
-                        AnimatedContent(
-                            targetState = formatDuration(displayedTotalMs),
-                            transitionSpec = {
-                                fadeIn(tween(200, easing = FastOutSlowInEasing))
-                                    .togetherWith(fadeOut(tween(140)))
-                            },
-                            label = "screenTotal"
-                        ) { totalText ->
-                            Text(
-                                text = totalText,
-                                fontSize = 36.sp,
-                                lineHeight = 40.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = LifeOsColors.TextPrimary,
-                                style = MaterialTheme.typography.displaySmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                )
-                            )
                         }
 
                         if (uiState.weeklyBars.isNotEmpty()) {
@@ -372,10 +430,6 @@ fun ScreenTimeScreen(
                 ) { appItem ->
                     ObsidianAppUsageRow(item = appItem)
                 }
-            }
-
-            item(key = "screen_bottom_spacer") {
-                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }

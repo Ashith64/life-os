@@ -70,8 +70,8 @@ class MediaCompressionWorker @AssistedInject constructor(
             val shortId = UUID.randomUUID().toString().replace("-", "").take(8)
             val lifeLogRoot = File(applicationContext.filesDir, DayMirrorRegenerator.ROOT_DIR_NAME)
 
-            val processed: ProcessedAttachment = when (kind) {
-                KIND_PHOTO -> processPhoto(
+            val processed: ProcessedAttachment = when {
+                kind == KIND_PHOTO -> processPhoto(
                     sourceUri = sourceUri,
                     localDate = localDate,
                     nowMs = nowMs,
@@ -81,7 +81,7 @@ class MediaCompressionWorker @AssistedInject constructor(
                     tempFiles = tempFiles
                 )
 
-                KIND_VIDEO -> processVideo(
+                kind == KIND_VIDEO -> processVideo(
                     sourceUri = sourceUri,
                     localDate = localDate,
                     nowMs = nowMs,
@@ -89,6 +89,16 @@ class MediaCompressionWorker @AssistedInject constructor(
                     lifeLogRoot = lifeLogRoot,
                     tempDir = tempDir,
                     tempFiles = tempFiles
+                )
+
+                rawMimeType.startsWith("audio/") -> processAudioNote(
+                    sourceUri = sourceUri,
+                    localDate = localDate,
+                    displayName = displayName,
+                    mimeType = rawMimeType,
+                    nowMs = nowMs,
+                    shortId = shortId,
+                    lifeLogRoot = lifeLogRoot
                 )
 
                 else -> processGenericFile(
@@ -288,6 +298,69 @@ class MediaCompressionWorker @AssistedInject constructor(
         }
 
         transformer.start(editedMediaItem, outputFile.absolutePath)
+    }
+
+    private suspend fun processAudioNote(
+        sourceUri: Uri,
+        localDate: String,
+        displayName: String,
+        mimeType: String,
+        nowMs: Long,
+        shortId: String,
+        lifeLogRoot: File
+    ): ProcessedAttachment = withContext(Dispatchers.IO) {
+        val extension = resolveFileExtension(displayName, mimeType).ifBlank { "m4a" }
+        val durationSec = extractDurationSeconds(sourceUri)
+        val prefix = if (durationSec > 0L) "voice_${durationSec}s" else "voice"
+        val relativePath = MediaProcessingHelper.buildMediaRelativePath(
+            localDate = localDate,
+            prefix = prefix,
+            extension = extension,
+            timestampMs = nowMs,
+            shortId = shortId
+        )
+
+        val targetFile = File(lifeLogRoot, relativePath)
+        targetFile.parentFile?.let { parent ->
+            if (!parent.exists()) parent.mkdirs()
+        }
+        val tempEncrypted = File(targetFile.parentFile, ".${targetFile.name}.tmp")
+        val aad = relativePath.toByteArray(StandardCharsets.UTF_8)
+
+        try {
+            applicationContext.contentResolver.openInputStream(sourceUri)?.use { input ->
+                storageCipher.wrapOutputStream(tempEncrypted.outputStream(), aad).use { cipherOut ->
+                    input.copyTo(cipherOut)
+                    cipherOut.flush()
+                }
+            } ?: error("Unable to open audio stream")
+
+            moveAtomically(tempEncrypted, targetFile)
+        } catch (e: Exception) {
+            tempEncrypted.delete()
+            throw e
+        }
+
+        ProcessedAttachment(
+            relativePath = relativePath,
+            mime = mimeType,
+            sizeBytes = targetFile.length(),
+            sha256 = MediaProcessingHelper.sha256Hex(targetFile)
+        )
+    }
+
+    private fun extractDurationSeconds(sourceUri: Uri): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(applicationContext, sourceUri)
+            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            (ms / 1_000L).coerceAtLeast(0L)
+        } catch (_: Exception) {
+            0L
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     private suspend fun processGenericFile(

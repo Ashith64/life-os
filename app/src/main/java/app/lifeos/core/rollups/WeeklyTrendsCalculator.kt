@@ -37,7 +37,10 @@ data class WeeklyTrendsReport(
     val stress: TrendMetricSummary,
     val dailyPoints: List<DailyTrendPoint>,
     val avgSteps: TrendMetricSummary = TrendMetricSummary(WeeklyTrendsCalculator.NOT_ENOUGH_DATA_LABEL),
-    val insights: List<TrendInsight> = emptyList()
+    val insights: List<TrendInsight> = emptyList(),
+    val taskStreakDays: Int = 0,
+    val tasksCompletedTotal: Int = 0,
+    val tasksOnTimePct: Int = 0
 )
 
 /**
@@ -105,6 +108,13 @@ object WeeklyTrendsCalculator {
         )
 
         val insights = computeInsights(sortedCurrent, windowDays)
+        val totalOnTime = sortedCurrent.sumOf { it.tasksDone }
+        val totalLate = sortedCurrent.sumOf { it.tasksDoneLate }
+        val totalCompleted = totalOnTime + totalLate
+        val onTimePct = if (totalCompleted > 0) {
+            ((totalOnTime.toDouble() / totalCompleted.toDouble()) * 100.0).roundToInt()
+        } else 0
+        val taskStreak = computeTaskStreak(sortedCurrent)
 
         val dailyPoints = sortedCurrent.map { metrics ->
             val sleepHrs = (metrics.sleepDurationMs ?: 0L).coerceAtLeast(0L) / 3_600_000f
@@ -130,8 +140,26 @@ object WeeklyTrendsCalculator {
             stress = stress,
             dailyPoints = dailyPoints,
             avgSteps = avgSteps,
-            insights = insights
+            insights = insights,
+            taskStreakDays = taskStreak,
+            tasksCompletedTotal = totalCompleted,
+            tasksOnTimePct = onTimePct
         )
+    }
+
+    private fun computeTaskStreak(sortedRollups: List<DailyRollupMetrics>): Int {
+        if (sortedRollups.isEmpty()) return 0
+        var streak = 0
+        for (i in sortedRollups.lastIndex downTo 0) {
+            val m = sortedRollups[i]
+            val completed = m.tasksDone + m.tasksDoneLate
+            if (completed > 0) {
+                streak += 1
+            } else if (i < sortedRollups.lastIndex) {
+                break
+            }
+        }
+        return streak
     }
 
     private fun computeStepsTrend(

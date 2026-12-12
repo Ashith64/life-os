@@ -12,7 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -23,6 +22,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,17 +43,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -78,6 +79,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -90,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.lifeos.core.db.entity.AttachmentEntity
+import app.lifeos.ui.components.LifeOsFormatters
 import app.lifeos.ui.theme.LifeOsColors
 import app.lifeos.ui.theme.pressScaleClickable
 import coil.compose.AsyncImage
@@ -102,17 +107,15 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private val MediaThumbShape = RoundedCornerShape(14.dp)
+private const val SLIDING_DAYS_COUNT = 30
 
 @Composable
 fun JournalScreen(
     uiState: JournalUiState,
-    onPreviousDay: () -> Unit,
     onSelectDate: (String) -> Unit,
-    onSelectToday: () -> Unit,
     onAnswerChanged: (Long, String) -> Unit,
     onFreeTextChanged: (String) -> Unit,
     onSelectMood: (Int) -> Unit,
-    onSave: () -> Unit,
     onMediaPicked: (uri: Uri, mimeType: String?) -> Unit,
     onFilePicked: (uri: Uri, displayName: String?, mimeType: String?) -> Unit,
     onOpenAttachment: (AttachmentEntity, (Uri, String) -> Unit) -> Unit,
@@ -129,7 +132,6 @@ fun JournalScreen(
     var playingAttachmentId by remember { mutableStateOf<Long?>(null) }
     var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
-    // Tab selection: question id (>= 0) or -1L for Free Note
     var selectedTabId by rememberSaveable { mutableStateOf(-1L) }
     val questions = uiState.activeQuestions
     LaunchedEffect(questions) {
@@ -141,11 +143,15 @@ fun JournalScreen(
         }
     }
 
-    val weekDays = remember(uiState.selectedDate, uiState.todayDate) {
-        buildWeekRibbonDates(
-            anchorDate = uiState.todayDate.ifEmpty { uiState.selectedDate },
-            selectedDate = uiState.selectedDate
-        )
+    val slidingDays = remember(uiState.todayDate) {
+        buildSlidingDays(anchorIso = uiState.todayDate, count = SLIDING_DAYS_COUNT)
+    }
+    val ribbonListState = rememberLazyListState()
+    LaunchedEffect(uiState.selectedDate, slidingDays.size) {
+        val targetIdx = slidingDays.indexOfFirst { it.isoDate == uiState.selectedDate }
+        if (targetIdx >= 0) {
+            ribbonListState.animateScrollToItem((targetIdx - 3).coerceAtLeast(0))
+        }
     }
 
     val visualAttachments = remember(uiState.attachments) {
@@ -289,8 +295,6 @@ fun JournalScreen(
     }
 
     val canInteract = uiState.selectedDate.isNotEmpty()
-    val saveEnabled = !uiState.isSaving && canInteract
-
     val totalWordCount = remember(uiState.draftAnswers, uiState.freeText) {
         val promptWords = uiState.draftAnswers.values.sumOf { countWords(it) }
         promptWords + countWords(uiState.freeText)
@@ -301,100 +305,15 @@ fun JournalScreen(
             .fillMaxSize()
             .background(LifeOsColors.Canvas)
             .statusBarsPadding()
+            .padding(bottom = 86.dp)
     ) {
-        // 1. Stitch Top Weekday Ribbon + Titanium White Save Pill
+        // 1. Auto-Save Status Pill (NO Save button!) + MM/dd/yyyy date
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            IconButton(
-                onClick = onPreviousDay,
-                enabled = canInteract,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = "Previous day",
-                    tint = LifeOsColors.TextSecondary
-                )
-            }
-
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                weekDays.forEach { dayItem ->
-                    val isSelected = dayItem.isoDate == uiState.selectedDate
-                    val isFuture = uiState.todayDate.isNotEmpty() && dayItem.isoDate > uiState.todayDate
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (isSelected) LifeOsColors.Cyan.copy(alpha = 0.16f) else Color.Transparent
-                            )
-                            .border(
-                                width = if (isSelected) 1.dp else 0.dp,
-                                color = if (isSelected) LifeOsColors.Cyan else Color.Transparent,
-                                shape = RoundedCornerShape(50)
-                            )
-                            .clickable(enabled = !isFuture) {
-                                onSelectDate(dayItem.isoDate)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = dayItem.dayShort,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            color = when {
-                                isSelected -> LifeOsColors.Cyan
-                                isFuture -> LifeOsColors.TextSecondary.copy(alpha = 0.35f)
-                                else -> LifeOsColors.TextSecondary
-                            }
-                        )
-                        Text(
-                            text = dayItem.dayNumber,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = when {
-                                isSelected -> LifeOsColors.Cyan
-                                isFuture -> LifeOsColors.TextSecondary.copy(alpha = 0.35f)
-                                else -> LifeOsColors.TextPrimary
-                            }
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (saveEnabled) Color.White else LifeOsColors.SurfaceElevated,
-                modifier = Modifier.pressScaleClickable(enabled = saveEnabled, onClick = onSave)
-            ) {
-                Text(
-                    text = if (uiState.isSaving) "..." else "Save",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (saveEnabled) Color.Black else LifeOsColors.TextSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-        }
-
-        // 2. Pill Mood Selector + Live State Label
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
@@ -402,71 +321,158 @@ fun JournalScreen(
                 border = BorderStroke(1.dp, LifeOsColors.HairlineBorder)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    (1..5).forEach { value ->
-                        val active = uiState.mood == value
-                        val tone = moodColorFor(value)
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active) tone.copy(alpha = 0.22f) else Color.Transparent
-                                )
-                                .border(
-                                    width = if (active) 1.dp else 0.dp,
-                                    color = if (active) tone else Color.Transparent,
-                                    shape = CircleShape
-                                )
-                                .pressScaleClickable(enabled = canInteract) { onSelectMood(value) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = value.toString(),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) tone else LifeOsColors.TextSecondary
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (uiState.isSaving) LifeOsColors.Amber else LifeOsColors.Emerald
                             )
-                        }
-                    }
+                    )
+                    Text(
+                        text = when {
+                            uiState.isSaving -> "Saving..."
+                            uiState.lastSavedTimeLabel != null -> uiState.lastSavedTimeLabel
+                            else -> "Auto-save ready"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = LifeOsColors.TextPrimary
+                    )
                 }
             }
 
-            val activeMoodColor = uiState.mood?.let { moodColorFor(it) } ?: LifeOsColors.TextSecondary
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (!uiState.isToday && uiState.todayDate.isNotEmpty()) {
-                    TextButton(onClick = onSelectToday) {
-                        Text("Today", color = LifeOsColors.Cyan, style = MaterialTheme.typography.labelMedium)
+            Text(
+                text = LifeOsFormatters.formatDisplayDate(uiState.selectedDate),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = LifeOsColors.TextSecondary
+            )
+        }
+
+        // 2. Smooth Horizontal Sliding 30-Day Calendar Ribbon
+        LazyRow(
+            state = ribbonListState,
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+        ) {
+            items(
+                items = slidingDays,
+                key = { it.isoDate }
+            ) { day ->
+                val selected = day.isoDate == uiState.selectedDate
+                val hasEntry = day.isoDate in uiState.loggedDates
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (selected) LifeOsColors.Cyan else LifeOsColors.SurfaceCard,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) LifeOsColors.Cyan else LifeOsColors.HairlineBorder
+                    ),
+                    modifier = Modifier
+                        .width(48.dp)
+                        .pressScaleClickable { onSelectDate(day.isoDate) }
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = day.dayShort,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            color = if (selected) Color.Black else LifeOsColors.TextSecondary
+                        )
+                        Text(
+                            text = day.dayNumber,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color.Black else LifeOsColors.TextPrimary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        hasEntry && selected -> Color.Black
+                                        hasEntry -> LifeOsColors.Cyan
+                                        else -> Color.Transparent
+                                    }
+                                )
+                        )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(activeMoodColor)
-                )
-                Text(
-                    text = moodLabelFor(uiState.mood),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = activeMoodColor
-                )
             }
         }
 
-        // 3. Prompt Pill Switcher (horizontally scrollable)
+        // 3. Mood Pulse Capsule Bar + State Label
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = "MOOD PULSE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LifeOsColors.TextSecondary
+                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    (1..5).forEach { value ->
+                        val active = uiState.mood == value
+                        val filled = uiState.mood != null && value <= uiState.mood
+                        val segmentColor = moodColorFor(uiState.mood ?: value)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    when {
+                                        active -> segmentColor
+                                        filled -> segmentColor.copy(alpha = 0.45f)
+                                        else -> LifeOsColors.TrackSurface
+                                    }
+                                )
+                                .clickable(enabled = canInteract) { onSelectMood(value) }
+                        )
+                    }
+                }
+            }
+
+            val moodTone = uiState.mood?.let { moodColorFor(it) } ?: LifeOsColors.TextSecondary
+            Text(
+                text = uiState.mood?.let { "$it/5 • ${moodLabelFor(it)}" } ?: "Tap mood",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = moodTone,
+                modifier = Modifier.padding(start = 10.dp)
+            )
+        }
+
+        // 4. Prompt Pill Switcher
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -488,14 +494,14 @@ fun JournalScreen(
             )
         }
 
-        // 4. Open Distraction-Free Canvas (Zero Form Boxes!)
+        // 5. Card-less Distraction-Free Editorial Canvas + Word Count + Streak + Voice Waveform Card
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             AnimatedContent(
                 targetState = selectedTabId,
@@ -511,14 +517,9 @@ fun JournalScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = if (activeQuestion != null) "DAILY PROMPT" else "OPEN REFLECTION",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (activeQuestion != null) LifeOsColors.Amber else LifeOsColors.Cyan
-                    )
-                    Text(
-                        text = activeQuestion?.text ?: "Capture the signal, leave the noise.",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        text = activeQuestion?.text ?: "Quiet momentum & open thoughts",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                         color = LifeOsColors.TextPrimary
                     )
 
@@ -546,25 +547,62 @@ fun JournalScreen(
                         decorationBox = { innerTextField ->
                             if (fieldValue.isEmpty()) {
                                 Text(
-                                    text = "Start writing without friction...",
+                                    text = "Start writing without friction — saves automatically...",
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = LifeOsColors.TextSecondary.copy(alpha = 0.65f)
+                                    color = LifeOsColors.TextSecondary.copy(alpha = 0.6f)
                                 )
                             }
                             innerTextField()
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 210.dp)
+                            .heightIn(min = 170.dp)
                     )
                 }
             }
 
-            // Visual Media Strip (only if present)
+            // Word count + Champagne Gold Streak Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$totalWordCount words",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = LifeOsColors.TextSecondary
+                )
+                if (uiState.streakDays > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = LifeOsColors.Gold.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, LifeOsColors.Gold.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = LifeOsColors.Gold,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "${uiState.streakDays}-day streak",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = LifeOsColors.Gold
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Visual Media Strip
             if (visualAttachments.isNotEmpty()) {
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(items = visualAttachments, key = { it.id }) { attachment ->
                         val previewFile = uiState.previewFiles[attachment.id]
@@ -618,44 +656,71 @@ fun JournalScreen(
                 }
             }
 
-            // Voice Notes & Docs (only if present)
+            // Embedded Voice Waveform Player Cards (with parsed duration + timestamp metadata!)
             audioAttachments.forEach { audio ->
                 val isPlaying = playingAttachmentId == audio.id
+                val metaLabel = remember(audio.relativePath, audio.size) {
+                    formatVoiceMetadata(audio.relativePath, audio.size)
+                }
                 Surface(
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(18.dp),
                     color = LifeOsColors.SurfaceCard,
-                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPlaying) LifeOsColors.Cyan.copy(alpha = 0.55f) else LifeOsColors.HairlineBorder
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .pressScaleClickable { toggleAudioPlayback(audio) }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(LifeOsColors.Cyan.copy(alpha = 0.16f)),
+                                .background(LifeOsColors.Cyan),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = LifeOsColors.Cyan,
-                                modifier = Modifier.size(18.dp)
+                                tint = Color.Black,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        Text(
-                            text = if (isPlaying) "Playing voice note..." else audio.relativePath.substringAfterLast('/'),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LifeOsColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isPlaying) "Playing voice note" else "Voice reflection",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LifeOsColors.TextPrimary
+                                )
+                                Text(
+                                    text = metaLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.Cyan
+                                )
+                            }
+                            StaticWaveformBars(
+                                seed = audio.id,
+                                activeColor = if (isPlaying) LifeOsColors.Cyan else LifeOsColors.Cyan.copy(alpha = 0.55f)
+                            )
+                        }
+
                         IconButton(
                             onClick = { pendingDeleteAttachment = audio },
                             modifier = Modifier.size(28.dp)
@@ -715,36 +780,16 @@ fun JournalScreen(
             }
         }
 
-        // 5. Minimalist Word Count + Date Footer
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = uiState.statusMessage ?: "$totalWordCount words",
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = if (uiState.statusMessage != null) LifeOsColors.Emerald else LifeOsColors.TextSecondary
-            )
-            Text(
-                text = uiState.selectedDate,
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = LifeOsColors.TextSecondary
-            )
-        }
-
-        // 6. Floating Obsidian Glass Capture Dock
+        // 6. Floating Capture Dock above Navigation Pill
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = 24.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
                 shape = RoundedCornerShape(32.dp),
-                color = Color(0xFF10131C),
+                color = Color(0xFF0E131D),
                 border = BorderStroke(1.dp, LifeOsColors.HairlineBorder)
             ) {
                 if (!isRecordingAudio) {
@@ -859,7 +904,7 @@ fun JournalScreen(
                             modifier = Modifier.pressScaleClickable { stopAndReleaseRecorder(save = true) }
                         ) {
                             Text(
-                                text = "Save Note",
+                                text = "Attach",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.Black,
@@ -900,6 +945,38 @@ fun JournalScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun StaticWaveformBars(
+    seed: Long,
+    activeColor: Color
+) {
+    val heights = remember(seed) {
+        List(26) { i ->
+            val h = ((seed * 31L + i * 17L) % 100L).toInt().coerceIn(20, 100)
+            h / 100f
+        }
+    }
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+    ) {
+        val count = heights.size
+        val step = size.width / count.toFloat()
+        val barWidth = (step * 0.56f).coerceAtLeast(2.dp.toPx())
+        heights.forEachIndexed { idx, frac ->
+            val barH = size.height * frac
+            val top = (size.height - barH) / 2f
+            drawRoundRect(
+                color = if (idx < 14) activeColor else LifeOsColors.TrackSurface,
+                topLeft = Offset(idx * step, top),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
     }
 }
 
@@ -968,24 +1045,33 @@ private fun RecordingPulseDot(color: Color) {
     )
 }
 
-private data class WeekRibbonDay(
+private data class SlidingDayItem(
     val isoDate: String,
     val dayShort: String,
     val dayNumber: String
 )
 
-private fun buildWeekRibbonDates(anchorDate: String, selectedDate: String): List<WeekRibbonDay> {
-    val anchor = runCatching { LocalDate.parse(anchorDate) }.getOrNull() ?: LocalDate.now()
-    val sel = runCatching { LocalDate.parse(selectedDate) }.getOrNull() ?: anchor
-    val end = if (sel.isBefore(anchor.minusDays(6L))) sel.plusDays(3L) else anchor
-    return List(7) { idx ->
-        val d = end.minusDays((6 - idx).toLong())
-        WeekRibbonDay(
+private fun buildSlidingDays(anchorIso: String, count: Int): List<SlidingDayItem> {
+    val today = runCatching { LocalDate.parse(anchorIso) }.getOrNull() ?: LocalDate.now()
+    return List(count) { idx ->
+        val d = today.minusDays((count - 1 - idx).toLong())
+        SlidingDayItem(
             isoDate = d.format(DateTimeFormatter.ISO_LOCAL_DATE),
             dayShort = d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US),
             dayNumber = d.dayOfMonth.toString()
         )
     }
+}
+
+private fun formatVoiceMetadata(relativePath: String, sizeBytes: Long): String {
+    val name = relativePath.substringAfterLast('/')
+    val secMatch = Regex("""voice_(\d+)s_""").find(name)?.groupValues?.get(1)?.toLongOrNull()
+    val durStr = if (secMatch != null) {
+        String.format(Locale.US, "%02d:%02d", secMatch / 60L, secMatch % 60L)
+    } else {
+        "${(sizeBytes / 1024L).coerceAtLeast(1L)} KB"
+    }
+    return durStr
 }
 
 private fun countWords(text: String): Int =
@@ -999,13 +1085,12 @@ private fun moodColorFor(value: Int): Color = when (value) {
     else -> LifeOsColors.Emerald
 }
 
-private fun moodLabelFor(value: Int?): String = when (value) {
+private fun moodLabelFor(value: Int): String = when (value) {
     1 -> "Restless"
     2 -> "Low"
     3 -> "Steady"
     4 -> "Focused"
-    5 -> "Peak"
-    else -> "Set Mood"
+    else -> "Peak"
 }
 
 private fun queryDisplayName(context: Context, uri: Uri): String? {

@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -37,26 +38,28 @@ class SleepViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val selectedDateOverrideFlow = MutableStateFlow<String?>(null)
+    private val windowDaysFlow = MutableStateFlow(7)
     private val editingNightFlow = MutableStateFlow<SleepNightDisplayItem?>(null)
     private val editingDateOverrideFlow = MutableStateFlow<String?>(null)
     private val isRecomputingFlow = MutableStateFlow(false)
 
-    private val dateWindowFlow = preferencesRepository.preferences
-        .map { prefs ->
-            val nowMs = System.currentTimeMillis()
-            val tzOffsetMin = ZoneId.systemDefault().rules
-                .getOffset(Instant.ofEpochMilli(nowMs))
-                .totalSeconds / 60
-            val today = DayCutoff.deriveLocalDate(nowMs, tzOffsetMin, prefs.dayCutoffHour)
-            val start = LocalDate.parse(today)
-                .minusDays(6L)
-                .format(DateTimeFormatter.ISO_LOCAL_DATE)
-            start to today
-        }
-        .distinctUntilChanged()
+    private val dateWindowFlow = combine(
+        preferencesRepository.preferences.map { it.dayCutoffHour }.distinctUntilChanged(),
+        windowDaysFlow
+    ) { cutoffHour, windowDays ->
+        val nowMs = System.currentTimeMillis()
+        val tzOffsetMin = ZoneId.systemDefault().rules
+            .getOffset(Instant.ofEpochMilli(nowMs))
+            .totalSeconds / 60
+        val today = DayCutoff.deriveLocalDate(nowMs, tzOffsetMin, cutoffHour)
+        val start = LocalDate.parse(today)
+            .minusDays((windowDays - 1).toLong())
+            .format(DateTimeFormatter.ISO_LOCAL_DATE)
+        Triple(start, today, windowDays)
+    }.distinctUntilChanged()
 
     val uiState: StateFlow<SleepUiState> = dateWindowFlow
-        .flatMapLatest { (startDate, todayDate) ->
+        .flatMapLatest { (startDate, todayDate, windowDays) ->
             combine(
                 sleepRepository.observeNightsInRange(startDate, todayDate),
                 dailyRollupRepository.observeRollupsInRange(startDate, todayDate),
@@ -69,9 +72,8 @@ class SleepViewModel @Inject constructor(
                     QuadState(selDate, editNight, editDate, recomputing)
                 }
             ) { nights, rollups, meta ->
-                val windowDates = buildWindowDates(startDate, 7)
                 val effectiveSelected = meta.selectedDateOverride
-                    ?.takeIf { it in windowDates }
+                    ?.takeIf { it <= todayDate }
                     ?: todayDate
 
                 val rollupByDate = rollups.associateBy { it.localDate }
@@ -79,18 +81,41 @@ class SleepViewModel @Inject constructor(
                     .filter { !it.nap }
                     .associateBy { it.nightDate }
 
-                val weeklyBars = windowDates.map { dateStr ->
-                    val localDate = LocalDate.parse(dateStr)
-                    val shortDay = localDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
-                    val durationMs = primaryByDate[dateStr]?.let {
-                        (it.wakeTs - it.bedTs).coerceAtLeast(0L)
-                    } ?: (rollupByDate[dateStr]?.sleepDurationMs ?: 0L)
+                val weeklyBars = if (windowDays >= 365) {
+                    val currentYm = YearMonth.from(LocalDate.parse(todayDate))
+                    val months = List(12) { offset -> currentYm.minusMonths((11 - offset).toLong()) }
+                    val byYm = nights.filter { !it.nap }
+                        .groupBy { YearMonth.from(LocalDate.parse(it.nightDate)) }
+                    months.mapIndexed { idx, ym ->
+                        val durations = byYm[ym].orEmpty().map { (it.wakeTs - it.bedTs).coerceAtLeast(0L) }
+                        val avg = if (durations.isNotEmpty()) durations.average().toLong() else 0L
+                        val label = if (idx % 2 == 0 || idx == 11) {
+                            ym.month.getDisplayName(TextStyle.SHORT, Locale.US)
+                        } else {
+                            ""
+                        }
+                        WeeklyBarDayItem(localDate = ym.toString(), shortLabel = label, durationMs = avg)
+                    }
+                } else {
+                    val windowDates = buildWindowDates(startDate, windowDays)
+                    windowDates.mapIndexed { idx, dateStr ->
+                        val localDate = LocalDate.parse(dateStr)
+                        val label = when {
+                            windowDays <= 7 -> localDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+                            else -> if (idx % 5 == 0 || idx == windowDays - 1) {
+                                "${localDate.monthValue}/${localDate.dayOfMonth}"
+                            } else ""
+                        }
+                        val durationMs = primaryByDate[dateStr]?.let {
+                            (it.wakeTs - it.bedTs).coerceAtLeast(0L)
+                        } ?: (rollupByDate[dateStr]?.sleepDurationMs ?: 0L)
 
-                    WeeklyBarDayItem(
-                        localDate = dateStr,
-                        shortLabel = shortDay,
-                        durationMs = durationMs
-                    )
+                        WeeklyBarDayItem(
+                            localDate = dateStr,
+                            shortLabel = label,
+                            durationMs = durationMs
+                        )
+                    }
                 }
 
                 val selectedNights = nights.filter { it.nightDate == effectiveSelected }
@@ -110,6 +135,7 @@ class SleepViewModel @Inject constructor(
                 SleepUiState(
                     todayDate = todayDate,
                     selectedDate = effectiveSelected,
+                    windowDays = windowDays,
                     primaryNight = primaryItem,
                     naps = napItems,
                     recentNights = recentPrimaries,
@@ -126,7 +152,13 @@ class SleepViewModel @Inject constructor(
             initialValue = SleepUiState()
         )
 
+    fun selectWindowDays(days: Int) {
+        if (days !in setOf(7, 30, 365)) return
+        windowDaysFlow.value = days
+    }
+
     fun selectDate(localDate: String) {
+        if (localDate.length == 7) return
         selectedDateOverrideFlow.value = localDate
     }
 
@@ -242,7 +274,7 @@ class SleepViewModel @Inject constructor(
 
     private companion object {
         val TIME_FORMATTER: DateTimeFormatter =
-            DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+            DateTimeFormatter.ofPattern("h:mm a", Locale.US)
     }
 }
 

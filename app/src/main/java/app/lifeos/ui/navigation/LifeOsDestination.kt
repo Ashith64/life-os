@@ -17,12 +17,11 @@ enum class TopLevelTab(
     SLEEP("sleep", "Sleep", Icons.Rounded.Bedtime),
     SCREEN("screen", "Screen", Icons.Rounded.PhoneAndroid),
     JOURNAL("journal", "Journal", Icons.Rounded.Book),
-    MORE("more", "More", Icons.Rounded.MoreHoriz)
+    MORE("more", "Hub", Icons.Rounded.MoreHoriz)
 }
 
 object NestedRoutes {
     const val SETUP_HEALTH = "setup_health"
-    const val DIAGNOSTICS = "diagnostics"
     const val TASK_TEMPLATES = "task_templates"
     const val JOURNAL_QUESTIONS = "journal_questions"
     const val DRIVE_BACKUP = "drive_backup"

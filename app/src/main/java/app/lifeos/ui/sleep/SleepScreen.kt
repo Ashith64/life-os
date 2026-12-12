@@ -9,7 +9,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,21 +48,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lifeos.ui.components.LifeOsFormatters
 import app.lifeos.ui.components.ObsidianSplineChart
 import app.lifeos.ui.components.SleepWindowTimeline
 import app.lifeos.ui.theme.LifeOsColors
 import app.lifeos.ui.theme.pressScaleClickable
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private data class SleepWindowTab(val days: Int, val label: String)
+private val SLEEP_TABS = listOf(
+    SleepWindowTab(7, "7D"),
+    SleepWindowTab(30, "Monthly"),
+    SleepWindowTab(365, "Yearly")
+)
 
 @Composable
 fun SleepScreen(
     uiState: SleepUiState,
     onSelectDate: (String) -> Unit,
+    onSelectWindowDays: (Int) -> Unit,
     onRefreshToday: () -> Unit,
     onConfirmNight: (SleepNightDisplayItem) -> Unit,
     onOpenEditor: (SleepNightDisplayItem) -> Unit,
@@ -74,6 +87,14 @@ fun SleepScreen(
 ) {
     val activeNight = uiState.primaryNight
     val targetSleepMs = 8L * 60L * 60L * 1_000L
+
+    val ribbonDays = remember(uiState.todayDate) {
+        val anchor = runCatching { LocalDate.parse(uiState.todayDate) }.getOrNull() ?: LocalDate.now()
+        List(7) { idx ->
+            val d = anchor.minusDays((6 - idx).toLong())
+            d.format(DateTimeFormatter.ISO_LOCAL_DATE) to d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+        }
+    }
 
     val consistencyStats = remember(uiState.recentNights) {
         computeSleepConsistencyStats(uiState.recentNights)
@@ -88,10 +109,10 @@ fun SleepScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Editorial Header matching Stitch Sleep & Recovery
+            // 1. Header
             item(key = "sleep_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -100,8 +121,8 @@ fun SleepScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "BIOMETRICS",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "BIOMETRICS • ${LifeOsFormatters.formatDisplayDate(uiState.selectedDate.ifEmpty { uiState.todayDate })}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = LifeOsColors.Cyan
                         )
                         Text(
@@ -142,48 +163,46 @@ fun SleepScreen(
             }
 
             // 2. 7-Day Circular Pill Ribbon
-            if (uiState.weeklyBars.isNotEmpty()) {
-                item(key = "day_ribbon", contentType = "ribbon") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        uiState.weeklyBars.forEach { day ->
-                            val selected = day.localDate == uiState.selectedDate
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (selected) LifeOsColors.Cyan else LifeOsColors.SurfaceCard
-                                    )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (selected) {
-                                            LifeOsColors.Cyan
-                                        } else {
-                                            LifeOsColors.HairlineBorder
-                                        },
-                                        shape = CircleShape
-                                    )
-                                    .pressScaleClickable { onSelectDate(day.localDate) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = day.shortLabel.take(3),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.Black else LifeOsColors.TextSecondary,
-                                    maxLines = 1
+            item(key = "day_ribbon", contentType = "ribbon") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ribbonDays.forEach { (dateIso, dayShort) ->
+                        val selected = dateIso == uiState.selectedDate
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) LifeOsColors.Cyan else LifeOsColors.SurfaceCard
                                 )
-                            }
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) {
+                                        LifeOsColors.Cyan
+                                    } else {
+                                        LifeOsColors.HairlineBorder
+                                    },
+                                    shape = CircleShape
+                                )
+                                .pressScaleClickable { onSelectDate(dateIso) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = dayShort.take(3),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.Black else LifeOsColors.TextSecondary,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
 
-            // 3. Ambient Cyan Hero Card with Sleep Window Timeline & AnimatedContent
+            // 3. Ambient Cyan Hero Card with AM/PM Sleep Window & AnimatedContent
             item(key = "sleep_hero", contentType = "hero") {
                 Box(
                     modifier = Modifier
@@ -191,15 +210,12 @@ fun SleepScreen(
                         .clip(RoundedCornerShape(24.dp))
                         .background(
                             Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFF0A1B2A),
-                                    LifeOsColors.SurfaceCard
-                                )
+                                colors = listOf(Color(0xFF061B26), LifeOsColors.SurfaceCard)
                             )
                         )
                         .border(
                             1.dp,
-                            LifeOsColors.Cyan.copy(alpha = 0.22f),
+                            LifeOsColors.Cyan.copy(alpha = 0.25f),
                             RoundedCornerShape(24.dp)
                         )
                         .padding(20.dp)
@@ -298,7 +314,7 @@ fun SleepScreen(
                                 )
                             } else {
                                 Text(
-                                    text = "Tap Adjust Window below to log bedtime and wake time.",
+                                    text = "Tap Edit Times below to log bedtime and wake time.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = LifeOsColors.TextSecondary
                                 )
@@ -355,7 +371,7 @@ fun SleepScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Adjust Window",
+                                        text = if (night != null) "Edit Times" else "Log Sleep",
                                         color = LifeOsColors.TextPrimary
                                     )
                                 }
@@ -365,7 +381,7 @@ fun SleepScreen(
                 }
             }
 
-            // 4. 7-Night Cyan/Indigo Spline Card
+            // 4. Multi-range Sleep Spline Card [7D | Monthly | Yearly]
             if (uiState.weeklyBars.isNotEmpty()) {
                 item(key = "sleep_spline_card", contentType = "chart") {
                     Surface(
@@ -385,7 +401,11 @@ fun SleepScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "7-Night Trend",
+                                        text = when (uiState.windowDays) {
+                                            30 -> "30-Day Sleep Trend"
+                                            365 -> "Yearly Sleep Average"
+                                            else -> "7-Night Trend"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = LifeOsColors.TextPrimary
@@ -397,17 +417,29 @@ fun SleepScreen(
                                     )
                                 }
 
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = LifeOsColors.SurfaceElevated,
-                                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder)
+                                Row(
+                                    modifier = Modifier
+                                        .background(LifeOsColors.SurfaceElevated, RoundedCornerShape(50))
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Text(
-                                        text = "--- 8h Goal",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LifeOsColors.TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
+                                    SLEEP_TABS.forEach { tab ->
+                                        val selected = uiState.windowDays == tab.days
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = if (selected) LifeOsColors.Cyan else Color.Transparent,
+                                            modifier = Modifier.pressScaleClickable { onSelectWindowDays(tab.days) }
+                                        ) {
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) Color.Black else LifeOsColors.TextSecondary,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -425,77 +457,48 @@ fun SleepScreen(
                 }
             }
 
-            // 5. Bottom 2-Column Consistency & Avg Bedtime Cards
-            item(key = "sleep_stats_row", contentType = "stats") {
+            // 5. Proper Sleep Metrics Grid: Avg Bedtime (AM/PM), Avg Wakeup (AM/PM), Consistency
+            item(key = "sleep_stats_row_1", contentType = "stats") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = LifeOsColors.SurfaceCard,
-                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                    SleepMetricTile(
+                        title = "Avg Bedtime",
+                        value = consistencyStats.avgBedtimeLabel,
+                        subtitle = "Regularity window",
+                        accent = LifeOsColors.Cyan,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Consistency",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LifeOsColors.TextSecondary
-                            )
-                            Text(
-                                text = consistencyStats.consistencyPctLabel,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                fontWeight = FontWeight.Bold,
-                                color = LifeOsColors.TextPrimary
-                            )
-                            Text(
-                                text = consistencyStats.verifiedSummary,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = LifeOsColors.Cyan
-                            )
-                        }
-                    }
+                    )
+                    SleepMetricTile(
+                        title = "Avg Wakeup",
+                        value = consistencyStats.avgWakeLabel,
+                        subtitle = "Morning rhythm",
+                        accent = LifeOsColors.Emerald,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = LifeOsColors.SurfaceCard,
-                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+            item(key = "sleep_stats_row_2", contentType = "stats") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SleepMetricTile(
+                        title = "Consistency",
+                        value = consistencyStats.consistencyPctLabel,
+                        subtitle = consistencyStats.verifiedSummary,
+                        accent = LifeOsColors.Cyan,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Avg Bedtime",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LifeOsColors.TextSecondary
-                            )
-                            Text(
-                                text = consistencyStats.avgBedtimeLabel,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                fontWeight = FontWeight.Bold,
-                                color = LifeOsColors.TextPrimary
-                            )
-                            Text(
-                                text = "Across ${uiState.recentNights.size} nights",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = LifeOsColors.TextSecondary
-                            )
-                        }
-                    }
+                    )
+                    SleepMetricTile(
+                        title = "Avg Duration",
+                        value = consistencyStats.avgDurationLabel,
+                        subtitle = "Across ${uiState.recentNights.size} nights",
+                        accent = LifeOsColors.Indigo,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -566,10 +569,6 @@ fun SleepScreen(
                     }
                 }
             }
-
-            item(key = "sleep_bottom_space") {
-                Spacer(modifier = Modifier.height(12.dp))
-            }
         }
     }
 
@@ -584,34 +583,90 @@ fun SleepScreen(
     }
 }
 
+@Composable
+private fun SleepMetricTile(
+    title: String,
+    value: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = LifeOsColors.SurfaceCard,
+        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = LifeOsColors.TextSecondary
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.Bold,
+                color = LifeOsColors.TextPrimary,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = accent,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 private data class SleepConsistencyStats(
     val consistencyPctLabel: String,
     val verifiedSummary: String,
-    val avgBedtimeLabel: String
+    val avgBedtimeLabel: String,
+    val avgWakeLabel: String,
+    val avgDurationLabel: String
 )
+
+private val AMPM_CLOCK_FORMAT = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
 private fun computeSleepConsistencyStats(nights: List<SleepNightDisplayItem>): SleepConsistencyStats {
     if (nights.isEmpty()) {
-        return SleepConsistencyStats("—", "No nights logged", "—")
+        return SleepConsistencyStats("—", "No nights logged", "—", "—", "—")
     }
     val nights7hPlus = nights.count { it.durationMs >= 7L * 60L * 60L * 1_000L }
     val pct = ((nights7hPlus.toFloat() / nights.size.toFloat()) * 100f).roundToInt()
     val verifiedCount = nights.count { it.verified }
+    val avgDurationMs = nights.map { it.durationMs }.average().toLong()
 
-    // Circular bedtime average around midnight (offset -12h..+12h around 00:00)
     val zone = ZoneId.systemDefault()
-    val shiftedMins = nights.map { item ->
+    val shiftedBedMins = nights.map { item ->
         val t = Instant.ofEpochMilli(item.bedTs).atZone(zone).toLocalTime()
         val mins = t.hour * 60 + t.minute
         if (mins >= 12 * 60) mins - 24 * 60 else mins
     }
-    val meanShifted = shiftedMins.average().roundToInt()
-    val normMins = ((meanShifted % (24 * 60)) + 24 * 60) % (24 * 60)
-    val avgBed = String.format(Locale.US, "%02d:%02d", normMins / 60, normMins % 60)
+    val meanBedNorm = ((shiftedBedMins.average().roundToInt() % (24 * 60)) + 24 * 60) % (24 * 60)
+    val avgBed = LocalTime.of(meanBedNorm / 60, meanBedNorm % 60).format(AMPM_CLOCK_FORMAT)
+
+    val wakeMins = nights.map { item ->
+        val t = Instant.ofEpochMilli(item.wakeTs).atZone(zone).toLocalTime()
+        t.hour * 60 + t.minute
+    }
+    val meanWakeNorm = (wakeMins.average().roundToInt() % (24 * 60)).coerceIn(0, 24 * 60 - 1)
+    val avgWake = LocalTime.of(meanWakeNorm / 60, meanWakeNorm % 60).format(AMPM_CLOCK_FORMAT)
 
     return SleepConsistencyStats(
         consistencyPctLabel = "$pct%",
         verifiedSummary = "$verifiedCount/${nights.size} verified",
-        avgBedtimeLabel = avgBed
+        avgBedtimeLabel = avgBed,
+        avgWakeLabel = avgWake,
+        avgDurationLabel = formatSleepDuration(avgDurationMs)
     )
 }
