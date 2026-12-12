@@ -57,8 +57,9 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -131,11 +132,13 @@ fun JournalScreen(
     onOpenAttachment: (AttachmentEntity, (Uri, String) -> Unit) -> Unit,
     onDeleteAttachment: (AttachmentEntity) -> Unit,
     modifier: Modifier = Modifier,
-    onResolvePreviewFile: suspend (AttachmentEntity) -> File? = { uiState.previewFiles[it.id] }
+    onResolvePreviewFile: suspend (AttachmentEntity) -> File? = { uiState.previewFiles[it.id] },
+    onSaveReminder: (Boolean, Int, Int) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     val uiScope = rememberCoroutineScope()
     var pendingDeleteAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+    var showReminderDialog by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var isRecordingAudio by remember { mutableStateOf(false) }
     var recordingSeconds by remember { mutableIntStateOf(0) }
@@ -375,8 +378,20 @@ fun JournalScreen(
 
             Surface(
                 shape = RoundedCornerShape(50),
-                color = LifeOsColors.Gold.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, LifeOsColors.Gold.copy(alpha = 0.38f))
+                color = if (uiState.reminderEnabled) {
+                    LifeOsColors.Cyan.copy(alpha = 0.14f)
+                } else {
+                    LifeOsColors.SurfaceCard
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (uiState.reminderEnabled) {
+                        LifeOsColors.Cyan.copy(alpha = 0.4f)
+                    } else {
+                        LifeOsColors.HairlineBorder
+                    }
+                ),
+                modifier = Modifier.pressScaleClickable { showReminderDialog = true }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -384,16 +399,27 @@ fun JournalScreen(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LocalFireDepartment,
-                        contentDescription = null,
-                        tint = LifeOsColors.Gold,
+                        imageVector = if (uiState.reminderEnabled) {
+                            Icons.Rounded.NotificationsActive
+                        } else {
+                            Icons.Rounded.NotificationsOff
+                        },
+                        contentDescription = "Journal reminder",
+                        tint = if (uiState.reminderEnabled) LifeOsColors.Cyan else LifeOsColors.TextSecondary,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = "${uiState.streakDays}-day streak",
+                        text = if (uiState.reminderEnabled) {
+                            app.lifeos.ui.components.format24hAndAmPm(
+                                uiState.reminderHour,
+                                uiState.reminderMinute
+                            ).first
+                        } else {
+                            "Reminder"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
-                        color = LifeOsColors.Gold
+                        color = if (uiState.reminderEnabled) LifeOsColors.Cyan else LifeOsColors.TextSecondary
                     )
                 }
             }
@@ -1004,6 +1030,22 @@ fun JournalScreen(
         InAppVideoPlayerDialog(
             file = videoPreview,
             onDismiss = { activeVideoPreview = null }
+        )
+    }
+
+    if (showReminderDialog) {
+        app.lifeos.ui.components.SlidingTimePickerDialog(
+            title = "Daily Journal Reminder",
+            accentColor = LifeOsColors.Cyan,
+            initialHour = uiState.reminderHour,
+            initialMinute = uiState.reminderMinute,
+            showEnableSwitch = true,
+            initialEnabled = uiState.reminderEnabled,
+            onDismiss = { showReminderDialog = false },
+            onConfirm = { enabled, hour, minute ->
+                onSaveReminder(enabled, hour, minute)
+                showReminderDialog = false
+            }
         )
     }
 }

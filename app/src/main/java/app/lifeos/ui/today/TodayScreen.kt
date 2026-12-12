@@ -124,7 +124,6 @@ fun TodayScreen(
 
     val glance = uiState.glance
     val greeting = remember(userName) { MotivationEngine.greetingNow(userName) }
-    val slogan = remember(motivationTags) { MotivationEngine.sloganForDay(motivationTags) }
     val stepFormatter = remember { NumberFormat.getIntegerInstance(Locale.US) }
     val formattedToday = remember(uiState.todayDate) {
         LifeOsFormatters.formatDisplayDate(uiState.todayDate).ifEmpty { "TODAY" }
@@ -158,6 +157,45 @@ fun TodayScreen(
     }
     val latestCheckIn = uiState.todayCheckIns.lastOrNull()
     val reversedCheckIns = remember(uiState.todayCheckIns) { uiState.todayCheckIns.asReversed() }
+    val currentHour = remember { java.time.LocalTime.now().hour }
+    val parsedScreenHours = remember(glance.screenTimeFormatted) {
+        parseDurationHours(glance.screenTimeFormatted)
+    }
+    val parsedSleepHours = remember(glance.sleepDurationFormatted) {
+        parseDurationHours(glance.sleepDurationFormatted).takeIf { it > 0f }
+    }
+    val slogan = remember(
+        userName,
+        motivationTags,
+        currentHour,
+        uiState.todayDate,
+        parsedSleepHours,
+        glance.sleepDurationFormatted,
+        glance.tasksDoneCount,
+        glance.tasksTotalCount,
+        glance.stepCount,
+        parsedScreenHours,
+        glance.screenTimeFormatted,
+        latestCheckIn
+    ) {
+        MotivationEngine.personalizedDashboardQuote(
+            MotivationEngine.DashboardMotivationContext(
+                userName = userName,
+                tags = motivationTags,
+                hour = currentHour,
+                sleepHours = parsedSleepHours,
+                sleepLabel = glance.sleepDurationFormatted,
+                tasksDone = glance.tasksDoneCount,
+                tasksTotal = glance.tasksTotalCount,
+                stepCount = glance.stepCount,
+                screenHours = parsedScreenHours,
+                screenLabel = glance.screenTimeFormatted,
+                mood = latestCheckIn?.mood,
+                energy = latestCheckIn?.energy,
+                stress = latestCheckIn?.stress
+            )
+        )
+    }
 
     Box(
         modifier = modifier
@@ -290,9 +328,8 @@ fun TodayScreen(
                 }
             }
 
-            // 2. Full-Width Unobstructed Greeting + Streak & Target + Slogan
+            // 2. Full-Width Unobstructed Greeting + Personalized Daily Quote
             item(key = "greeting_hero", contentType = "greeting") {
-                val heroStreak = uiState.weeklyTrendsPreview.taskStreakDays
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -307,14 +344,6 @@ fun TodayScreen(
                         maxLines = 2
                     )
 
-                    Text(
-                        text = "${heroStreak}d streak • $tasksPct% daily target",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = LifeOsColors.Gold
-                    )
-
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = LifeOsColors.SurfaceCard,
@@ -324,22 +353,22 @@ fun TodayScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .width(3.dp)
-                                    .height(18.dp)
+                                    .height(22.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(LifeOsColors.Cyan)
                             )
                             Text(
                                 text = slogan,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LifeOsColors.TextSecondary,
-                                maxLines = 2,
+                                color = LifeOsColors.TextPrimary.copy(alpha = 0.88f),
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -671,14 +700,13 @@ fun TodayScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = LifeOsColors.TextPrimary
                             )
-                            val streak = uiState.weeklyTrendsPreview.taskStreakDays
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = LifeOsColors.Emerald.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, LifeOsColors.Emerald.copy(alpha = 0.35f))
                             ) {
                                 Text(
-                                    text = if (streak > 0) "$tasksPct% • ${streak}d streak" else "$tasksPct% done",
+                                    text = "$tasksPct% done",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFeatureSettings = "tnum"
                                     ),
@@ -1184,10 +1212,14 @@ private fun ScaleSelectorRow(
 }
 
 private fun parseSleepProgressFraction(formatted: String): Float {
+    val totalHours = parseDurationHours(formatted)
+    return (totalHours / 8f).coerceIn(0f, 1f)
+}
+
+private fun parseDurationHours(formatted: String): Float {
     val trimmed = formatted.trim()
     if (trimmed.isEmpty() || trimmed == "—") return 0f
     val hourMatch = Regex("(\\d+)h").find(trimmed)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
     val minMatch = Regex("(\\d+)m").find(trimmed)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-    val totalHours = hourMatch + (minMatch / 60f)
-    return (totalHours / 8f).coerceIn(0f, 1f)
+    return hourMatch + (minMatch / 60f)
 }

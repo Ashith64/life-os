@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import app.lifeos.collectors.sleep.SleepApiRegistrar
 import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.features.journal.JournalReminderScheduler
 import app.lifeos.features.tasks.TaskReminderScheduler
 import app.lifeos.sync.DriveSyncScheduler
 import dagger.hilt.android.HiltAndroidApp
@@ -37,6 +38,9 @@ class LifeOsApp : Application(), Configuration.Provider {
     @Inject
     lateinit var taskReminderScheduler: TaskReminderScheduler
 
+    @Inject
+    lateinit var journalReminderScheduler: JournalReminderScheduler
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: Configuration
@@ -56,6 +60,11 @@ class LifeOsApp : Application(), Configuration.Provider {
                 enabled = prefs.taskReminderEnabled,
                 hour = prefs.taskReminderHour,
                 minute = prefs.taskReminderMinute
+            )
+            journalReminderScheduler.scheduleDaily(
+                enabled = prefs.journalReminderEnabled,
+                hour = prefs.journalReminderHour,
+                minute = prefs.journalReminderMinute
             )
         }
     }

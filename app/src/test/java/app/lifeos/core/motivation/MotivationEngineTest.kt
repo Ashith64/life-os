@@ -29,4 +29,37 @@ class MotivationEngineTest {
         val slogan = MotivationEngine.sloganForDay(emptySet(), LocalDate.of(2026, 12, 12))
         assertTrue(slogan.isNotBlank())
     }
+
+    @Test
+    fun personalizedDashboardQuote_adaptsToLiveStressSleepAndTasks() {
+        val highStress = MotivationEngine.personalizedDashboardQuote(
+            MotivationEngine.DashboardMotivationContext(
+                userName = "Ashith",
+                hour = 14,
+                stress = 5
+            )
+        )
+        assertTrue(highStress.contains("Ashith"))
+        assertTrue(highStress.contains("stress", ignoreCase = true))
+
+        val shortSleep = MotivationEngine.personalizedDashboardQuote(
+            MotivationEngine.DashboardMotivationContext(
+                userName = "Ashith",
+                hour = 9,
+                sleepHours = 5.0f,
+                sleepLabel = "5h 0m"
+            )
+        )
+        assertTrue(shortSleep.contains("5h 0m"))
+
+        val allDone = MotivationEngine.personalizedDashboardQuote(
+            MotivationEngine.DashboardMotivationContext(
+                userName = "Ashith",
+                hour = 20,
+                tasksDone = 4,
+                tasksTotal = 4
+            )
+        )
+        assertTrue(allDone.contains("4"))
+    }
 }

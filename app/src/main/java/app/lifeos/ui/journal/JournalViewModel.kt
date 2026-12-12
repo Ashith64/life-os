@@ -11,8 +11,10 @@ import app.lifeos.core.journal.JournalAnswerSnapshot
 import app.lifeos.core.journal.JournalRepository
 import app.lifeos.core.media.AttachmentPreviewManager
 import app.lifeos.core.media.MediaCompressionWorker
+import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.time.DayCutoff
+import app.lifeos.features.journal.JournalReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -56,7 +58,10 @@ data class JournalUiState(
     val streakDays: Int = 0,
     val isSaving: Boolean = false,
     val lastSavedTimeLabel: String? = null,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val reminderEnabled: Boolean = false,
+    val reminderHour: Int = 21,
+    val reminderMinute: Int = 0
 ) {
     val isToday: Boolean
         get() = selectedDate.isNotEmpty() && selectedDate == todayDate
@@ -78,7 +83,8 @@ class JournalViewModel @Inject constructor(
     private val journalRepository: JournalRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val dayMirrorRegenerator: DayMirrorRegenerator,
-    private val attachmentPreviewManager: AttachmentPreviewManager
+    private val attachmentPreviewManager: AttachmentPreviewManager,
+    private val journalReminderScheduler: JournalReminderScheduler
 ) : ViewModel() {
 
     private val todayDateFlow = MutableStateFlow("")
@@ -116,9 +122,10 @@ class JournalViewModel @Inject constructor(
                 todayDateFlow,
                 draftFlow,
                 previewFilesFlow,
-                loggedDatesFlow
-            ) { today, draft, previews, datesList ->
-                JournalMetaBundle(today, draft, previews, datesList)
+                loggedDatesFlow,
+                preferencesRepository.preferences
+            ) { today, draft, previews, datesList, prefs ->
+                JournalMetaBundle(today, draft, previews, datesList, prefs)
             }
 
             combine(
@@ -161,7 +168,10 @@ class JournalViewModel @Inject constructor(
                     streakDays = streak,
                     isSaving = meta.draft.isSaving,
                     lastSavedTimeLabel = meta.draft.lastSavedTimeLabel,
-                    statusMessage = meta.draft.statusMessage
+                    statusMessage = meta.draft.statusMessage,
+                    reminderEnabled = meta.prefs.journalReminderEnabled,
+                    reminderHour = meta.prefs.journalReminderHour,
+                    reminderMinute = meta.prefs.journalReminderMinute
                 )
             }
         }
@@ -411,11 +421,29 @@ class JournalViewModel @Inject constructor(
         return streak
     }
 
+    fun setJournalReminder(enabled: Boolean, hour: Int, minute: Int) {
+        viewModelScope.launch {
+            val cleanHour = hour.coerceIn(0, 23)
+            val cleanMinute = minute.coerceIn(0, 59)
+            preferencesRepository.setJournalReminder(
+                enabled = enabled,
+                hour = cleanHour,
+                minute = cleanMinute
+            )
+            journalReminderScheduler.scheduleDaily(
+                enabled = enabled,
+                hour = cleanHour,
+                minute = cleanMinute
+            )
+        }
+    }
+
     private data class JournalMetaBundle(
         val todayDate: String,
         val draft: JournalDraftState,
         val previewFiles: Map<Long, File>,
-        val loggedDates: List<String>
+        val loggedDates: List<String>,
+        val prefs: UserPreferences
     )
 
     private fun computeLogicalToday(cutoffHour: Int): String {

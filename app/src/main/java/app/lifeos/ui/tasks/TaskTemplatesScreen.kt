@@ -335,11 +335,15 @@ fun TaskTemplatesScreen(
     }
 
     if (showTimeDialog) {
-        ReminderTimePickerDialog(
+        app.lifeos.ui.components.SlidingTimePickerDialog(
+            title = "Daily Ritual Reminder",
+            accentColor = RitualMint,
             initialHour = uiState.taskReminderHour,
             initialMinute = uiState.taskReminderMinute,
+            showEnableSwitch = false,
+            initialEnabled = true,
             onDismiss = { showTimeDialog = false },
-            onConfirm = { h, m ->
+            onConfirm = { _, h, m ->
                 onSelectReminderTime(h, m)
                 showTimeDialog = false
             }
@@ -750,175 +754,6 @@ private fun RecurrenceOptionPill(
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             )
-        }
-    }
-}
-
-@Composable
-private fun ReminderTimePickerDialog(
-    initialHour: Int,
-    initialMinute: Int,
-    onDismiss: () -> Unit,
-    onConfirm: (Int, Int) -> Unit
-) {
-    var hour24 by remember(initialHour) { mutableIntStateOf(initialHour.coerceIn(0, 23)) }
-    var minute by remember(initialMinute) { mutableIntStateOf(initialMinute.coerceIn(0, 59)) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = RitualCard,
-            border = BorderStroke(1.dp, RitualCardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "Reminder Time",
-                    color = RitualTextPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Text(
-                    text = formatTimeAmPm(hour24, minute),
-                    color = RitualMint,
-                    fontSize = 34.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TimeStepColumn(
-                        label = "Hour",
-                        modifier = Modifier.weight(1f),
-                        onMinus = { hour24 = (hour24 + 23) % 24 },
-                        onPlus = { hour24 = (hour24 + 1) % 24 }
-                    )
-                    TimeStepColumn(
-                        label = "Minute",
-                        modifier = Modifier.weight(1f),
-                        onMinus = { minute = (minute + 55) % 60 },
-                        onPlus = { minute = (minute + 5) % 60 }
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(7 to 30, 8 to 0, 9 to 0, 21 to 0).forEach { (presetH, presetM) ->
-                        val active = hour24 == presetH && minute == presetM
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) RitualMint.copy(alpha = 0.16f) else Color(0xFF0E131D),
-                            border = BorderStroke(1.dp, if (active) RitualMint else RitualCardBorder),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    hour24 = presetH
-                                    minute = presetM
-                                }
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = formatTimeAmPm(presetH, presetM).replace(":00", ""),
-                                    color = if (active) RitualMint else RitualTextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = RitualTextSecondary)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { onConfirm(hour24, minute) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = RitualMint,
-                            contentColor = Color.Black
-                        )
-                    ) {
-                        Text("Set Time", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TimeStepColumn(
-    label: String,
-    modifier: Modifier = Modifier,
-    onMinus: () -> Unit,
-    onPlus: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xFF0E131D),
-        border = BorderStroke(1.dp, RitualCardBorder),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(label, color = RitualTextMuted, fontSize = 11.sp)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = RitualCard,
-                    border = BorderStroke(1.dp, RitualCardBorder),
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onMinus)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("-", color = RitualTextPrimary, fontSize = 18.sp)
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = RitualCard,
-                    border = BorderStroke(1.dp, RitualCardBorder),
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onPlus)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("+", color = RitualTextPrimary, fontSize = 18.sp)
-                    }
-                }
-            }
         }
     }
 }

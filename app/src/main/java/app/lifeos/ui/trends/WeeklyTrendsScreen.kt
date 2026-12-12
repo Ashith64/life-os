@@ -205,10 +205,6 @@ fun WeeklyTrendsScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = LifeOsColors.TextPrimary
                             )
-                            DeltaBadge(
-                                text = "${report.taskStreakDays}d streak",
-                                accent = LifeOsColors.Emerald
-                            )
                         }
 
                         Row(

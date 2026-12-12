@@ -45,6 +45,9 @@ data class UserPreferences(
     val taskReminderEnabled: Boolean = false,
     val taskReminderHour: Int = 8,
     val taskReminderMinute: Int = 0,
+    val journalReminderEnabled: Boolean = false,
+    val journalReminderHour: Int = 21,
+    val journalReminderMinute: Int = 0,
     val driveConnected: Boolean = false,
     val driveRootFolderId: String? = null,
     val lastDriveSyncTs: Long? = null,
@@ -105,6 +108,9 @@ class UserPreferencesRepository @Inject constructor(
             taskReminderEnabled = prefs[KEY_TASK_REMINDER_ENABLED] ?: false,
             taskReminderHour = UserPreferences.clampHour(prefs[KEY_TASK_REMINDER_HOUR] ?: 8),
             taskReminderMinute = UserPreferences.clampMinute(prefs[KEY_TASK_REMINDER_MINUTE] ?: 0),
+            journalReminderEnabled = prefs[KEY_JOURNAL_REMINDER_ENABLED] ?: false,
+            journalReminderHour = UserPreferences.clampHour(prefs[KEY_JOURNAL_REMINDER_HOUR] ?: 21),
+            journalReminderMinute = UserPreferences.clampMinute(prefs[KEY_JOURNAL_REMINDER_MINUTE] ?: 0),
             driveConnected = prefs[KEY_DRIVE_CONNECTED] ?: false,
             driveRootFolderId = prefs[KEY_DRIVE_ROOT_FOLDER_ID],
             lastDriveSyncTs = prefs[KEY_LAST_DRIVE_SYNC_TS],
@@ -163,6 +169,14 @@ class UserPreferencesRepository @Inject constructor(
             prefs[KEY_TASK_REMINDER_ENABLED] = enabled
             prefs[KEY_TASK_REMINDER_HOUR] = UserPreferences.clampHour(hour)
             prefs[KEY_TASK_REMINDER_MINUTE] = UserPreferences.clampMinute(minute)
+        }
+    }
+
+    suspend fun setJournalReminder(enabled: Boolean, hour: Int, minute: Int) {
+        context.lifeOsDataStore.edit { prefs ->
+            prefs[KEY_JOURNAL_REMINDER_ENABLED] = enabled
+            prefs[KEY_JOURNAL_REMINDER_HOUR] = UserPreferences.clampHour(hour)
+            prefs[KEY_JOURNAL_REMINDER_MINUTE] = UserPreferences.clampMinute(minute)
         }
     }
 
@@ -265,6 +279,9 @@ class UserPreferencesRepository @Inject constructor(
         val KEY_TASK_REMINDER_ENABLED = booleanPreferencesKey("task_reminder_enabled")
         val KEY_TASK_REMINDER_HOUR = intPreferencesKey("task_reminder_hour")
         val KEY_TASK_REMINDER_MINUTE = intPreferencesKey("task_reminder_minute")
+        val KEY_JOURNAL_REMINDER_ENABLED = booleanPreferencesKey("journal_reminder_enabled")
+        val KEY_JOURNAL_REMINDER_HOUR = intPreferencesKey("journal_reminder_hour")
+        val KEY_JOURNAL_REMINDER_MINUTE = intPreferencesKey("journal_reminder_minute")
         val KEY_DRIVE_CONNECTED = booleanPreferencesKey("drive_connected")
         val KEY_DRIVE_ROOT_FOLDER_ID = stringPreferencesKey("drive_root_folder_id")
         val KEY_LAST_DRIVE_SYNC_TS = longPreferencesKey("last_drive_sync_ts")

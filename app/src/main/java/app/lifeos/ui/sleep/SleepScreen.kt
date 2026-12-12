@@ -112,14 +112,8 @@ fun SleepScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 82.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Header with Streak Pill
+            // 1. Header
             item(key = "sleep_header", contentType = "header") {
-                val sleepStreak = remember(uiState.weeklyBars) {
-                    uiState.weeklyBars.asReversed()
-                        .dropWhile { it.durationMs <= 0L }
-                        .takeWhile { it.durationMs > 0L }
-                        .size
-                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -139,49 +133,29 @@ fun SleepScreen(
                         )
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = CircleShape,
+                        color = LifeOsColors.SurfaceCard,
+                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                        modifier = Modifier.size(38.dp)
                     ) {
-                        if (sleepStreak > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = LifeOsColors.Gold.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, LifeOsColors.Gold.copy(alpha = 0.35f))
-                            ) {
-                                Text(
-                                    text = "${sleepStreak}d streak",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = LifeOsColors.Gold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = LifeOsColors.SurfaceCard,
-                            border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
-                            modifier = Modifier.size(38.dp)
+                        IconButton(
+                            onClick = onRefreshToday,
+                            enabled = !uiState.isRecomputing
                         ) {
-                            IconButton(
-                                onClick = onRefreshToday,
-                                enabled = !uiState.isRecomputing
-                            ) {
-                                if (uiState.isRecomputing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = LifeOsColors.Cyan
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "Recompute sleep",
-                                        tint = LifeOsColors.Cyan,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
+                            if (uiState.isRecomputing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = LifeOsColors.Cyan
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Recompute sleep",
+                                    tint = LifeOsColors.Cyan,
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
                         }
                     }

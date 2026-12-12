@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.lifeos.collectors.usage.UsageWorkScheduler
 import app.lifeos.core.motivation.MotivationEngine
 import app.lifeos.core.prefs.ThemeMode
+import app.lifeos.features.journal.JournalReminderWorker
 import app.lifeos.features.sleep.SleepWakeupNotifier
 import app.lifeos.security.BiometricAuthHelper
 import app.lifeos.sync.DriveSyncNotificationHelper
@@ -80,6 +81,7 @@ class MainActivity : FragmentActivity() {
     private var isPromptShowing: Boolean = false
     private var pendingOpenDriveBackup by mutableStateOf(false)
     private var pendingOpenSleepConfirmDate by mutableStateOf<String?>(null)
+    private var pendingOpenJournal by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -159,7 +161,9 @@ class MainActivity : FragmentActivity() {
                                 pendingOpenDriveBackup = pendingOpenDriveBackup,
                                 onConsumeOpenDriveBackup = { pendingOpenDriveBackup = false },
                                 pendingOpenSleepConfirmDate = pendingOpenSleepConfirmDate,
-                                onConsumeOpenSleepConfirmDate = { pendingOpenSleepConfirmDate = null }
+                                onConsumeOpenSleepConfirmDate = { pendingOpenSleepConfirmDate = null },
+                                pendingOpenJournal = pendingOpenJournal,
+                                onConsumeOpenJournal = { pendingOpenJournal = false }
                             )
                         }
                     }
@@ -236,6 +240,10 @@ class MainActivity : FragmentActivity() {
         if (!confirmDate.isNullOrBlank()) {
             pendingOpenSleepConfirmDate = confirmDate
             intent.removeExtra(SleepWakeupNotifier.EXTRA_EDIT_SLEEP_DATE)
+        }
+        if (intent.getBooleanExtra(JournalReminderWorker.EXTRA_OPEN_JOURNAL, false)) {
+            pendingOpenJournal = true
+            intent.removeExtra(JournalReminderWorker.EXTRA_OPEN_JOURNAL)
         }
     }
 
