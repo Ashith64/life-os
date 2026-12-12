@@ -1,9 +1,23 @@
 package app.lifeos.core.rollups
 
 import app.lifeos.ui.today.TrendMetricSummary
+import java.text.NumberFormat
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+enum class TrendInsightTone {
+    CYAN,
+    EMERALD,
+    AMBER
+}
+
+data class TrendInsight(
+    val title: String,
+    val detail: String,
+    val tone: TrendInsightTone
+)
 
 data class DailyTrendPoint(
     val localDate: String,
@@ -21,7 +35,9 @@ data class WeeklyTrendsReport(
     val mood: TrendMetricSummary,
     val energy: TrendMetricSummary,
     val stress: TrendMetricSummary,
-    val dailyPoints: List<DailyTrendPoint>
+    val dailyPoints: List<DailyTrendPoint>,
+    val avgSteps: TrendMetricSummary = TrendMetricSummary(WeeklyTrendsCalculator.NOT_ENOUGH_DATA_LABEL),
+    val insights: List<TrendInsight> = emptyList()
 )
 
 /**
@@ -83,6 +99,13 @@ object WeeklyTrendsCalculator {
             previousValues = sortedPrevious.mapNotNull { it.avgStress }
         )
 
+        val avgSteps = computeStepsTrend(
+            currentValues = sortedCurrent.mapNotNull { m -> m.stepCount.takeIf { it > 0 } },
+            previousValues = sortedPrevious.mapNotNull { m -> m.stepCount.takeIf { it > 0 } }
+        )
+
+        val insights = computeInsights(sortedCurrent, windowDays)
+
         val dailyPoints = sortedCurrent.map { metrics ->
             val sleepHrs = (metrics.sleepDurationMs ?: 0L).coerceAtLeast(0L) / 3_600_000f
             val screenMins = ((effectiveScreenMs(metrics) ?: 0L) / 60_000L).toInt()
@@ -105,8 +128,111 @@ object WeeklyTrendsCalculator {
             mood = mood,
             energy = energy,
             stress = stress,
-            dailyPoints = dailyPoints
+            dailyPoints = dailyPoints,
+            avgSteps = avgSteps,
+            insights = insights
         )
+    }
+
+    private fun computeStepsTrend(
+        currentValues: List<Int>,
+        previousValues: List<Int>
+    ): TrendMetricSummary {
+        if (currentValues.size < MIN_DAYS_FOR_AVERAGE) {
+            return TrendMetricSummary(
+                formattedValue = NOT_ENOUGH_DATA_LABEL,
+                deltaText = null,
+                sampleDays = currentValues.size,
+                hasEnoughData = false
+            )
+        }
+
+        val currentAvg = currentValues.average().roundToInt()
+        val deltaText = if (previousValues.size >= MIN_DAYS_FOR_AVERAGE) {
+            val prevAvg = previousValues.average().roundToInt().coerceAtLeast(1)
+            val pctDiff = (((currentAvg - prevAvg).toDouble() / prevAvg.toDouble()) * 100.0).roundToInt()
+            if (pctDiff == 0) "0%" else String.format(Locale.US, "%+d%%", pctDiff)
+        } else {
+            null
+        }
+
+        return TrendMetricSummary(
+            formattedValue = NumberFormat.getIntegerInstance(Locale.US).format(currentAvg),
+            deltaText = deltaText,
+            sampleDays = currentValues.size,
+            hasEnoughData = true
+        )
+    }
+
+    private fun computeInsights(
+        sortedRollups: List<DailyRollupMetrics>,
+        windowDays: Int
+    ): List<TrendInsight> {
+        if (sortedRollups.isEmpty()) return emptyList()
+        val insights = mutableListOf<TrendInsight>()
+
+        val sleepWithTasks = sortedRollups.mapNotNull { m ->
+            val sleepMs = m.sleepDurationMs?.takeIf { it > 0L } ?: return@mapNotNull null
+            val taskRate = taskCompletionRatePct(m) ?: return@mapNotNull null
+            sleepMs to taskRate
+        }
+        val wellRested = sleepWithTasks.filter { it.first >= 7L * 3_600_000L }
+        val shortSleep = sleepWithTasks.filter { it.first < 7L * 3_600_000L }
+        if (wellRested.isNotEmpty() && shortSleep.isNotEmpty()) {
+            val diff = (wellRested.map { it.second }.average() - shortSleep.map { it.second }.average()).roundToInt()
+            if (diff > 0) {
+                insights += TrendInsight(
+                    title = "+$diff% task focus",
+                    detail = "on days with 7h+ sleep",
+                    tone = TrendInsightTone.CYAN
+                )
+            }
+        }
+        if (insights.isEmpty()) {
+            val sleepDays = sortedRollups.filter { (it.sleepDurationMs ?: 0L) > 0L }
+            if (sleepDays.isNotEmpty()) {
+                val goalNights = sleepDays.count { (it.sleepDurationMs ?: 0L) >= 7L * 3_600_000L }
+                insights += TrendInsight(
+                    title = "$goalNights/${sleepDays.size} restful nights",
+                    detail = "reached 7h+ sleep in ${windowDays}d",
+                    tone = TrendInsightTone.CYAN
+                )
+            }
+        }
+
+        val activeDates = sortedRollups
+            .filter {
+                (effectiveScreenMs(it) ?: 0L) > 0L ||
+                    it.stepCount > 0 ||
+                    (it.sleepDurationMs ?: 0L) > 0L ||
+                    it.tasksDone > 0 ||
+                    it.checkInCount > 0
+            }
+            .mapNotNull { runCatching { LocalDate.parse(it.localDate) }.getOrNull() }
+            .distinct()
+            .sorted()
+
+        var streak = 0
+        if (activeDates.isNotEmpty()) {
+            streak = 1
+            for (i in activeDates.lastIndex downTo 1) {
+                if (activeDates[i].minusDays(1L) == activeDates[i - 1]) {
+                    streak += 1
+                } else {
+                    break
+                }
+            }
+        }
+
+        if (streak > 0) {
+            insights += TrendInsight(
+                title = "$streak-day cadence",
+                detail = "active lifelogging streak",
+                tone = TrendInsightTone.EMERALD
+            )
+        }
+
+        return insights.take(2)
     }
 
     private fun computeDurationTrend(

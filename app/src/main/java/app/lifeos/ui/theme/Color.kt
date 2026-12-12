@@ -5,28 +5,28 @@ import androidx.compose.ui.graphics.Color
 // Legacy seed retained for compatibility
 val IndigoSeed = Color(0xFF3F51B5)
 
-// Obsidian Pulse base tokens (Stitch Design System)
+// Obsidian Cyan & Midnight Executive base tokens (Stitch Design System)
 val OledBlack = Color(0xFF000000)
-val OledSurface = Color(0xFF0D0D12)
-val OledSurfaceElevated = Color(0xFF14141C)
-val OledSurfacePressed = Color(0xFF1C1C26)
-val OledTrack = Color(0xFF181822)
-val OledBorder = Color(0xFF20202A)
-val OledDivider = Color(0xFF1A1A24)
-val OledOutline = Color(0xFF343444)
-val OledTextPrimary = Color(0xFFF4F4F7)
-val OledTextMuted = Color(0xFF8E92A4)
+val OledSurface = Color(0xFF0B0D12)
+val OledSurfaceElevated = Color(0xFF111520)
+val OledSurfacePressed = Color(0xFF181E2C)
+val OledTrack = Color(0xFF161B28)
+val OledBorder = Color(0xFF1D2332)
+val OledDivider = Color(0xFF171C28)
+val OledOutline = Color(0xFF2D3648)
+val OledTextPrimary = Color(0xFFF4F6FA)
+val OledTextMuted = Color(0xFF8B95A8)
 
-// Obsidian Pulse semantic accents
-val AccentBrand = Color(0xFF6366F1)
-val AccentBrandEnd = Color(0xFF8B5CF6)
-val AccentBrandOnPrimary = Color(0xFFFFFFFF)
-val AccentBrandContainer = Color(0xFF17182E)
-val AccentBrandOnContainer = Color(0xFFD6D8FF)
+// Executive semantic accents (Cyan + Midnight Indigo, Amber, Mint Emerald, Champagne Gold)
+val AccentBrand = Color(0xFF38BDF8)
+val AccentBrandEnd = Color(0xFF0EA5E9)
+val AccentBrandOnPrimary = Color(0xFF001E2E)
+val AccentBrandContainer = Color(0xFF0D2130)
+val AccentBrandOnContainer = Color(0xFFC4EAFF)
 
 val AccentSleep = Color(0xFF6366F1)
-val AccentSleepEnd = Color(0xFF8B5CF6)
-val AccentSleepContainer = Color(0xFF14152B)
+val AccentSleepEnd = Color(0xFF38BDF8)
+val AccentSleepContainer = Color(0xFF0E1828)
 
 val AccentScreen = Color(0xFFF59E0B)
 val AccentScreenEnd = Color(0xFFFBBF24)
@@ -34,10 +34,10 @@ val AccentScreenContainer = Color(0xFF241B0D)
 
 val AccentHealth = Color(0xFF10B981)
 val AccentHealthEnd = Color(0xFF34D399)
-val AccentHealthContainer = Color(0xFF0D231C)
+val AccentHealthContainer = Color(0xFF0B221A)
 
-val AccentJournal = Color(0xFFC084FC)
-val AccentJournalContainer = Color(0xFF21152B)
+val AccentJournal = Color(0xFF38BDF8)
+val AccentJournalContainer = Color(0xFF0D2130)
 
 object LifeOsColors {
     val Canvas = OledBlack
@@ -49,13 +49,14 @@ object LifeOsColors {
     val TextPrimary = OledTextPrimary
     val TextSecondary = OledTextMuted
 
-    val Indigo = AccentBrand
-    val Violet = AccentBrandEnd
+    val Cyan = Color(0xFF38BDF8)
+    val Teal = Color(0xFF0EA5E9)
+    val Indigo = Color(0xFF6366F1)
     val Amber = AccentScreen
     val AmberLight = AccentScreenEnd
     val Emerald = AccentHealth
     val EmeraldLight = AccentHealthEnd
-    val JournalPurple = AccentJournal
+    val Gold = Color(0xFFFACC15)
     val Coral = Color(0xFFFB7185)
 }
 

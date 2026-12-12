@@ -133,7 +133,7 @@ fun OnboardingScreen(
                         .weight(1f)
                         .height(4.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(LifeOsColors.Indigo)
+                        .background(LifeOsColors.Cyan)
                 )
                 Box(
                     modifier = Modifier
@@ -141,7 +141,7 @@ fun OnboardingScreen(
                         .height(4.dp)
                         .clip(RoundedCornerShape(50))
                         .background(
-                            if (step >= 1) LifeOsColors.Violet else LifeOsColors.TrackSurface
+                            if (step >= 1) LifeOsColors.Teal else LifeOsColors.TrackSurface
                         )
                 )
             }
@@ -311,7 +311,7 @@ private fun ProfileStepContent(
                 Text(
                     text = "YOUR OPENING PULSE",
                     style = MaterialTheme.typography.labelSmall,
-                    color = LifeOsColors.Violet
+                    color = LifeOsColors.Cyan
                 )
                 Text(
                     text = greeting,
@@ -499,7 +499,7 @@ private fun PermissionsStepContent(
 
         PermissionCard(
             icon = Icons.Rounded.BatteryChargingFull,
-            accent = LifeOsColors.Violet,
+            accent = LifeOsColors.Cyan,
             title = "Unrestricted Background Sync",
             subtitle = if (healthStatus.isIgnoringBatteryOptimizations) {
                 "Battery unrestricted so Drive sync & rollups run reliably."

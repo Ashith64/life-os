@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -25,16 +27,32 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.lifeos.core.rollups.TrendInsight
+import app.lifeos.core.rollups.TrendInsightTone
 import app.lifeos.ui.components.ObsidianSplineChart
 import app.lifeos.ui.screen.formatDuration
 import app.lifeos.ui.theme.LifeOsColors
 import app.lifeos.ui.theme.pressScaleClickable
 import app.lifeos.ui.today.TrendMetricSummary
 import kotlin.math.roundToInt
+
+private data class TimeWindowOption(
+    val days: Int,
+    val label: String
+)
+
+private val TREND_WINDOWS = listOf(
+    TimeWindowOption(7, "7D"),
+    TimeWindowOption(14, "14D"),
+    TimeWindowOption(30, "Monthly"),
+    TimeWindowOption(365, "Yearly")
+)
 
 @Composable
 fun WeeklyTrendsScreen(
@@ -61,64 +79,78 @@ fun WeeklyTrendsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Header + 7D / 14D Segmented Pill
+            // 1. Header matching Stitch Analytics & Trends
             item(key = "trends_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = LifeOsColors.TextPrimary
-                            )
-                        }
-                        Column {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = LifeOsColors.TextPrimary
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Analytics & Trends",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = LifeOsColors.TextPrimary
+                        )
+                        if (uiState.dateRangeLabel.isNotEmpty()) {
                             Text(
-                                text = "Analytics & Trends",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = LifeOsColors.TextPrimary
+                                text = uiState.dateRangeLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = LifeOsColors.TextSecondary
                             )
-                            if (uiState.dateRangeLabel.isNotEmpty()) {
-                                Text(
-                                    text = uiState.dateRangeLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = LifeOsColors.TextSecondary
-                                )
-                            }
                         }
                     }
+                }
+            }
 
+            // 2. Segmented Timeframe Pill: [7D | 14D | Monthly | Yearly]
+            item(key = "timeframe_selector", contentType = "tabs") {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = LifeOsColors.SurfaceCard,
+                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier
-                            .background(LifeOsColors.SurfaceCard, RoundedCornerShape(50))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        listOf(7, 14).forEach { days ->
-                            val selected = uiState.windowDays == days
+                        TREND_WINDOWS.forEach { option ->
+                            val selected = uiState.windowDays == option.days
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = if (selected) LifeOsColors.Indigo else Color.Transparent,
-                                modifier = Modifier.pressScaleClickable { onSelectWindowDays(days) }
+                                color = if (selected) LifeOsColors.Cyan.copy(alpha = 0.16f) else Color.Transparent,
+                                border = if (selected) {
+                                    BorderStroke(1.dp, LifeOsColors.Cyan.copy(alpha = 0.55f))
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .pressScaleClickable { onSelectWindowDays(option.days) }
                             ) {
                                 Text(
-                                    text = "${days}D",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.White else LifeOsColors.TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    text = option.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) LifeOsColors.Cyan else LifeOsColors.TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
                                 )
                             }
                         }
@@ -126,7 +158,24 @@ fun WeeklyTrendsScreen(
                 }
             }
 
-            // 2. Glowing Sleep Duration Spline Card
+            // 3. Minimalist Pattern Insights Strip
+            if (report.insights.isNotEmpty()) {
+                item(key = "insights_strip", contentType = "insights") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        report.insights.forEach { insight ->
+                            InsightMiniCard(
+                                insight = insight,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Glowing Sleep Duration Spline Card (Indigo -> Cyan)
             item(key = "sleep_spline", contentType = "chart") {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -141,43 +190,56 @@ fun WeeklyTrendsScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "SLEEP DURATION",
+                                    text = "Sleep Duration & Quality",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = LifeOsColors.TextSecondary
                                 )
-                                Text(
-                                    text = "${uiState.selectedDate}: ${formatDuration(selectedSleepMs)}",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = LifeOsColors.TextPrimary
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (selectedSleepMs > 0L) {
+                                            formatDuration(selectedSleepMs)
+                                        } else {
+                                            report.sleepDuration.formattedValue
+                                        },
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = LifeOsColors.TextPrimary
+                                    )
+                                    report.sleepDuration.deltaText?.let { delta ->
+                                        DeltaBadge(text = delta, accent = LifeOsColors.Cyan)
+                                    }
+                                }
                             }
-                            report.sleepDuration.deltaText?.let { delta ->
-                                DeltaBadge(text = delta, accent = LifeOsColors.Violet)
-                            }
+                            Text(
+                                text = "8h goal",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LifeOsColors.TextSecondary
+                            )
                         }
 
                         ObsidianSplineChart(
                             days = uiState.sleepBars,
                             selectedDate = uiState.selectedDate,
                             lineStartColor = LifeOsColors.Indigo,
-                            lineEndColor = LifeOsColors.Violet,
+                            lineEndColor = LifeOsColors.Cyan,
                             targetDurationMs = 8L * 60L * 60L * 1_000L,
-                            targetLabel = "8h goal",
                             onSelectDate = onSelectDate,
-                            chartHeight = 160.dp
+                            chartHeight = 158.dp
                         )
                     }
                 }
             }
 
-            // 3. Glowing Screen Time Spline Card
+            // 5. Glowing Screen Time Spline Card (Amber)
             item(key = "screen_spline", contentType = "chart") {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -192,26 +254,42 @@ fun WeeklyTrendsScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    text = "SCREEN TIME",
+                                    text = "Screen Time",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = LifeOsColors.TextSecondary
                                 )
-                                Text(
-                                    text = "${uiState.selectedDate}: ${formatDuration(selectedScreenMs)}",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = LifeOsColors.TextPrimary
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (selectedScreenMs > 0L) {
+                                            formatDuration(selectedScreenMs)
+                                        } else {
+                                            report.screenTime.formattedValue
+                                        },
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = LifeOsColors.TextPrimary
+                                    )
+                                    report.screenTime.deltaText?.let { delta ->
+                                        DeltaBadge(text = delta, accent = LifeOsColors.Amber)
+                                    }
+                                }
                             }
-                            report.screenTime.deltaText?.let { delta ->
-                                DeltaBadge(text = delta, accent = LifeOsColors.Amber)
-                            }
+                            Text(
+                                text = uiState.selectedDate,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = LifeOsColors.TextSecondary
+                            )
                         }
 
                         ObsidianSplineChart(
@@ -226,20 +304,20 @@ fun WeeklyTrendsScreen(
                 }
             }
 
-            // 4. 2x2 Summary Bento Grid
-            item(key = "summary_top", contentType = "grid") {
+            // 6. 2x3 Minimalist Tabular Metric Grid (Stitch layout)
+            item(key = "grid_row_1", contentType = "grid") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ObsidianTrendMetricCard(
-                        title = "AVG SLEEP",
+                        title = "Avg Sleep",
                         summary = report.sleepDuration,
-                        accent = LifeOsColors.Indigo,
+                        accent = LifeOsColors.Cyan,
                         modifier = Modifier.weight(1f)
                     )
                     ObsidianTrendMetricCard(
-                        title = "AVG SCREEN",
+                        title = "Avg Screen",
                         summary = report.screenTime,
                         accent = LifeOsColors.Amber,
                         modifier = Modifier.weight(1f)
@@ -247,44 +325,43 @@ fun WeeklyTrendsScreen(
                 }
             }
 
-            item(key = "summary_bottom", contentType = "grid") {
+            item(key = "grid_row_2", contentType = "grid") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ObsidianTrendMetricCard(
-                        title = "TASKS DONE",
-                        summary = report.taskCompletion,
+                        title = "Avg Steps",
+                        summary = report.avgSteps,
                         accent = LifeOsColors.Emerald,
-                        extraLabel = selectedPoint?.let { "${it.tasksCompletionPct.roundToInt()}% on day" },
                         modifier = Modifier.weight(1f)
                     )
                     ObsidianTrendMetricCard(
-                        title = "AVG MOOD",
-                        summary = report.mood,
-                        accent = LifeOsColors.JournalPurple,
-                        extraLabel = selectedPoint?.avgMood?.let { "Day: ${String.format("%.1f", it)}" },
+                        title = "Tasks %",
+                        summary = report.taskCompletion,
+                        accent = LifeOsColors.EmeraldLight,
+                        extraLabel = selectedPoint?.let { "Day: ${it.tasksCompletionPct.roundToInt()}%" },
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            // 5. Energy & Stress Summary Row
-            item(key = "energy_stress_row", contentType = "grid") {
+            item(key = "grid_row_3", contentType = "grid") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ObsidianTrendMetricCard(
-                        title = "AVG ENERGY",
-                        summary = report.energy,
-                        accent = LifeOsColors.Emerald,
+                        title = "Mood",
+                        summary = report.mood,
+                        accent = LifeOsColors.Cyan,
+                        extraLabel = selectedPoint?.avgMood?.let { "Day: ${String.format("%.1f", it)}" },
                         modifier = Modifier.weight(1f)
                     )
                     ObsidianTrendMetricCard(
-                        title = "AVG STRESS",
-                        summary = report.stress,
-                        accent = LifeOsColors.Coral,
+                        title = "Energy",
+                        summary = report.energy,
+                        accent = LifeOsColors.Emerald,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -293,6 +370,58 @@ fun WeeklyTrendsScreen(
             item(key = "trends_bottom_spacer") {
                 Spacer(modifier = Modifier.height(12.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun InsightMiniCard(
+    insight: TrendInsight,
+    modifier: Modifier = Modifier
+) {
+    val dotColor = when (insight.tone) {
+        TrendInsightTone.CYAN -> LifeOsColors.Cyan
+        TrendInsightTone.EMERALD -> LifeOsColors.Emerald
+        TrendInsightTone.AMBER -> LifeOsColors.Amber
+    }
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = LifeOsColors.SurfaceCard,
+        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Text(
+                    text = insight.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = LifeOsColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = insight.detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = LifeOsColors.TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -326,7 +455,7 @@ private fun ObsidianTrendMetricCard(
                     fontFeatureSettings = "tnum"
                 ),
                 fontWeight = FontWeight.Bold,
-                color = if (summary.hasEnoughData) LifeOsColors.TextPrimary else LifeOsColors.TextSecondary,
+                color = if (summary.hasEnoughData) accent else LifeOsColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -336,7 +465,7 @@ private fun ObsidianTrendMetricCard(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFeatureSettings = "tnum"
                 ),
-                color = if (summary.deltaText != null) accent else LifeOsColors.TextSecondary,
+                color = LifeOsColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -357,7 +486,7 @@ private fun DeltaBadge(
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = accent,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }

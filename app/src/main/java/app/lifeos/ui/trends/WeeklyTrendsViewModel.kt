@@ -3,6 +3,7 @@ package app.lifeos.ui.trends
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.lifeos.core.prefs.UserPreferencesRepository
+import app.lifeos.core.rollups.DailyRollupMetrics
 import app.lifeos.core.rollups.DailyRollupRepository
 import app.lifeos.core.rollups.DailyTrendPoint
 import app.lifeos.core.rollups.WeeklyTrendsCalculator
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -95,35 +97,44 @@ class WeeklyTrendsViewModel @Inject constructor(
                     windowDays = window.windowDays
                 )
 
-                val windowDates = buildWindowDates(window.currentStart, window.windowDays)
-                val effectiveSelected = selectedOverride
-                    ?.takeIf { it in windowDates }
-                    ?: window.todayDate
-
-                val rollupByDate = currentRollups.associateBy { it.localDate }
-                val sleepBars = windowDates.mapIndexed { idx, dateStr ->
-                    val label = formatAxisDayLabel(dateStr, window.windowDays, idx)
-                    val durationMs = rollupByDate[dateStr]?.sleepDurationMs?.coerceAtLeast(0L) ?: 0L
-                    WeeklyBarDayItem(
-                        localDate = dateStr,
-                        shortLabel = label,
-                        durationMs = durationMs
+                val (sleepBars, screenBars, effectiveSelected) = if (window.windowDays >= 365) {
+                    buildMonthlyAggregatedSeries(
+                        todayDate = window.todayDate,
+                        currentRollups = currentRollups,
+                        selectedOverride = selectedOverride
                     )
-                }
+                } else {
+                    val windowDates = buildWindowDates(window.currentStart, window.windowDays)
+                    val resolvedSelected = selectedOverride
+                        ?.takeIf { it in windowDates }
+                        ?: window.todayDate
 
-                val screenBars = windowDates.mapIndexed { idx, dateStr ->
-                    val label = formatAxisDayLabel(dateStr, window.windowDays, idx)
-                    val metrics = rollupByDate[dateStr]
-                    val durationMs = when {
-                        metrics == null -> 0L
-                        metrics.totalAppForegroundMs > 0L -> metrics.totalAppForegroundMs
-                        else -> metrics.totalScreenOnMs
-                    }.coerceAtLeast(0L)
-                    WeeklyBarDayItem(
-                        localDate = dateStr,
-                        shortLabel = label,
-                        durationMs = durationMs
-                    )
+                    val rollupByDate = currentRollups.associateBy { it.localDate }
+                    val sleeps = windowDates.mapIndexed { idx, dateStr ->
+                        val label = formatAxisDayLabel(dateStr, window.windowDays, idx)
+                        val durationMs = rollupByDate[dateStr]?.sleepDurationMs?.coerceAtLeast(0L) ?: 0L
+                        WeeklyBarDayItem(
+                            localDate = dateStr,
+                            shortLabel = label,
+                            durationMs = durationMs
+                        )
+                    }
+
+                    val screens = windowDates.mapIndexed { idx, dateStr ->
+                        val label = formatAxisDayLabel(dateStr, window.windowDays, idx)
+                        val metrics = rollupByDate[dateStr]
+                        val durationMs = when {
+                            metrics == null -> 0L
+                            metrics.totalAppForegroundMs > 0L -> metrics.totalAppForegroundMs
+                            else -> metrics.totalScreenOnMs
+                        }.coerceAtLeast(0L)
+                        WeeklyBarDayItem(
+                            localDate = dateStr,
+                            shortLabel = label,
+                            durationMs = durationMs
+                        )
+                    }
+                    Triple(sleeps, screens, resolvedSelected)
                 }
 
                 val selectedPoint = report.dailyPoints.firstOrNull { it.localDate == effectiveSelected }
@@ -146,12 +157,52 @@ class WeeklyTrendsViewModel @Inject constructor(
         )
 
     fun selectWindowDays(days: Int) {
-        if (days != 7 && days != 14) return
+        if (days !in setOf(7, 14, 30, 365)) return
         windowDaysFlow.value = days
     }
 
     fun selectDate(localDate: String) {
         selectedDateOverrideFlow.value = localDate
+    }
+
+    private fun buildMonthlyAggregatedSeries(
+        todayDate: String,
+        currentRollups: List<DailyRollupMetrics>,
+        selectedOverride: String?
+    ): Triple<List<WeeklyBarDayItem>, List<WeeklyBarDayItem>, String> {
+        val currentYm = YearMonth.from(LocalDate.parse(todayDate))
+        val months = List(12) { offset -> currentYm.minusMonths((11 - offset).toLong()) }
+        val byYm = currentRollups.groupBy { YearMonth.from(LocalDate.parse(it.localDate)) }
+        val monthIds = months.map { it.toString() }
+        val resolvedSelected = selectedOverride?.takeIf { it in monthIds } ?: monthIds.last()
+
+        val sleeps = months.mapIndexed { idx, ym ->
+            val values = byYm[ym].orEmpty().mapNotNull { it.sleepDurationMs?.takeIf { d -> d > 0L } }
+            val avg = if (values.isNotEmpty()) values.average().toLong() else 0L
+            val label = if (idx % 2 == 0 || idx == 11) {
+                ym.month.getDisplayName(TextStyle.SHORT, Locale.US)
+            } else {
+                ""
+            }
+            WeeklyBarDayItem(localDate = ym.toString(), shortLabel = label, durationMs = avg)
+        }
+        val screens = months.mapIndexed { idx, ym ->
+            val values = byYm[ym].orEmpty().mapNotNull { m ->
+                when {
+                    m.totalAppForegroundMs > 0L -> m.totalAppForegroundMs
+                    m.totalScreenOnMs > 0L -> m.totalScreenOnMs
+                    else -> null
+                }
+            }
+            val avg = if (values.isNotEmpty()) values.average().toLong() else 0L
+            val label = if (idx % 2 == 0 || idx == 11) {
+                ym.month.getDisplayName(TextStyle.SHORT, Locale.US)
+            } else {
+                ""
+            }
+            WeeklyBarDayItem(localDate = ym.toString(), shortLabel = label, durationMs = avg)
+        }
+        return Triple(sleeps, screens, resolvedSelected)
     }
 
     private fun buildWindowDates(startDate: String, count: Int): List<String> {
@@ -167,13 +218,17 @@ class WeeklyTrendsViewModel @Inject constructor(
         index: Int
     ): String {
         val localDate = LocalDate.parse(dateStr)
-        return if (windowDays <= 7) {
-            localDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
-        } else {
-            if (index % 2 == 0 || index == windowDays - 1) {
-                localDate.dayOfMonth.toString()
-            } else {
-                ""
+        return when {
+            windowDays <= 7 -> localDate.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+            windowDays <= 14 -> {
+                if (index % 2 == 0 || index == windowDays - 1) localDate.dayOfMonth.toString() else ""
+            }
+            else -> {
+                if (index % 5 == 0 || index == windowDays - 1) {
+                    "${localDate.monthValue}/${localDate.dayOfMonth}"
+                } else {
+                    ""
+                }
             }
         }
     }

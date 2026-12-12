@@ -1,10 +1,5 @@
 package app.lifeos.ui.today
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -160,8 +155,8 @@ fun TodayScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Minimal Obsidian Brand Header
-            item(key = "header", contentType = "header") {
+            // 1. Compact Utility Top Row (Logo + Date left | Drive + Trends right)
+            item(key = "header_utility", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -169,12 +164,11 @@ fun TodayScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .border(1.dp, LifeOsColors.HairlineBorder, CircleShape)
                                 .background(LifeOsColors.SurfaceCard),
@@ -184,23 +178,22 @@ fun TodayScreen(
                                 painter = painterResource(id = R.drawable.life_os_logo),
                                 contentDescription = "Life OS",
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = LifeOsColors.SurfaceCard,
+                            border = BorderStroke(1.dp, LifeOsColors.HairlineBorder)
+                        ) {
                             Text(
-                                text = greeting,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = LifeOsColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = uiState.todayDate.ifEmpty { "Today" },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LifeOsColors.TextSecondary
+                                text = uiState.todayDate.ifEmpty { "TODAY" },
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = LifeOsColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                             )
                         }
                     }
@@ -226,7 +219,7 @@ fun TodayScreen(
                                     }
                                 ),
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(34.dp)
                                     .pressScaleClickable(onClick = onOpenDriveBackup)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -242,7 +235,7 @@ fun TodayScreen(
                                         } else {
                                             LifeOsColors.Emerald
                                         },
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
                             }
@@ -251,18 +244,18 @@ fun TodayScreen(
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = LifeOsColors.SurfaceCard,
-                            border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                            border = BorderStroke(1.dp, LifeOsColors.Cyan.copy(alpha = 0.35f)),
                             modifier = Modifier.pressScaleClickable(onClick = onOpenWeeklyTrends)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                                     contentDescription = null,
-                                    tint = LifeOsColors.Indigo,
+                                    tint = LifeOsColors.Cyan,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
@@ -276,39 +269,54 @@ fun TodayScreen(
                 }
             }
 
-            // 2. Daily Slogan Pulse Card
-            item(key = "slogan_pulse", contentType = "slogan") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = LifeOsColors.SurfaceCard,
-                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
-                    modifier = Modifier.fillMaxWidth()
+            // 2. Full-Width Unobstructed Greeting + Slogan (zero truncation/overlap)
+            item(key = "greeting_hero", contentType = "greeting") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Text(
+                        text = greeting,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = LifeOsColors.TextPrimary,
+                        maxLines = 2
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = LifeOsColors.SurfaceCard,
+                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .width(3.dp)
-                                .height(20.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(LifeOsColors.Indigo, LifeOsColors.Violet)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(18.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(LifeOsColors.Indigo, LifeOsColors.Cyan)
+                                        )
                                     )
-                                )
-                        )
-                        Text(
-                            text = slogan,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LifeOsColors.TextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            )
+                            Text(
+                                text = slogan,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LifeOsColors.TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -321,7 +329,6 @@ fun TodayScreen(
                         .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Left tall Sleep card
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = LifeOsColors.SurfaceCard,
@@ -350,7 +357,7 @@ fun TodayScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.NightsStay,
                                         contentDescription = null,
-                                        tint = LifeOsColors.Indigo,
+                                        tint = LifeOsColors.Cyan,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
@@ -365,7 +372,7 @@ fun TodayScreen(
                                     color = if (glance.sleepVerified) {
                                         LifeOsColors.Emerald
                                     } else {
-                                        LifeOsColors.Violet
+                                        LifeOsColors.Cyan
                                     }
                                 )
                             }
@@ -377,7 +384,7 @@ fun TodayScreen(
                                 size = 122.dp,
                                 strokeWidth = 10.dp,
                                 startColor = LifeOsColors.Indigo,
-                                endColor = LifeOsColors.Violet
+                                endColor = LifeOsColors.Cyan
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
@@ -413,14 +420,12 @@ fun TodayScreen(
                         }
                     }
 
-                    // Right stacked column: Screen Time + Steps
                     Column(
                         modifier = Modifier
                             .weight(0.50f)
                             .fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Screen Time card (no unlocks subtitle clutter)
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = LifeOsColors.SurfaceCard,
@@ -483,7 +488,6 @@ fun TodayScreen(
                             }
                         }
 
-                        // Steps card
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = LifeOsColors.SurfaceCard,
@@ -569,15 +573,15 @@ fun TodayScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(34.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(LifeOsColors.JournalPurple.copy(alpha = 0.14f)),
+                                    .background(LifeOsColors.Cyan.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Mood,
                                     contentDescription = null,
-                                    tint = LifeOsColors.JournalPurple,
+                                    tint = LifeOsColors.Cyan,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -603,21 +607,21 @@ fun TodayScreen(
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = LifeOsColors.JournalPurple.copy(alpha = 0.16f)
+                            color = LifeOsColors.Cyan.copy(alpha = 0.16f)
                         ) {
                             Text(
                                 text = "Log",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = LifeOsColors.JournalPurple,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                color = LifeOsColors.Cyan,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
                             )
                         }
                     }
                 }
             }
 
-            // 5. Missed Yesterday Callout (only if non-empty)
+            // 5. Missed Yesterday Callout
             if (uiState.missedYesterdayTasks.isNotEmpty()) {
                 item(key = "missed_yesterday", contentType = "missed_yesterday") {
                     Surface(
@@ -680,7 +684,7 @@ fun TodayScreen(
                 }
             }
 
-            // 7. Flat 120fps LazyColumn Task Items (no animateContentSize, no per-row animateFloat)
+            // 7. Flat 120fps LazyColumn Task Items
             if (uiState.todayTasks.isEmpty()) {
                 item(key = "tasks_empty", contentType = "tasks_empty") {
                     Surface(
@@ -987,7 +991,7 @@ private fun CheckInBottomSheetContent(
         ScaleSelectorRow(
             label = "Mood",
             selectedValue = uiState.selectedMood,
-            accent = LifeOsColors.Indigo,
+            accent = LifeOsColors.Cyan,
             onSelect = onSelectMood
         )
         ScaleSelectorRow(
@@ -1013,17 +1017,17 @@ private fun CheckInBottomSheetContent(
                     val selected = tag in uiState.selectedTags
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = if (selected) LifeOsColors.Indigo.copy(alpha = 0.2f) else LifeOsColors.SurfaceElevated,
+                        color = if (selected) LifeOsColors.Cyan.copy(alpha = 0.16f) else LifeOsColors.SurfaceElevated,
                         border = BorderStroke(
                             1.dp,
-                            if (selected) LifeOsColors.Indigo else LifeOsColors.HairlineBorder
+                            if (selected) LifeOsColors.Cyan else LifeOsColors.HairlineBorder
                         ),
                         modifier = Modifier.pressScaleClickable { onToggleTag(tag) }
                     ) {
                         Text(
                             text = tag,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) Color.White else LifeOsColors.TextSecondary,
+                            color = if (selected) LifeOsColors.Cyan else LifeOsColors.TextSecondary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
@@ -1036,8 +1040,8 @@ private fun CheckInBottomSheetContent(
             enabled = uiState.canSubmitCheckIn,
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = LifeOsColors.Indigo,
-                contentColor = Color.White,
+                containerColor = LifeOsColors.Cyan,
+                contentColor = Color.Black,
                 disabledContainerColor = LifeOsColors.TrackSurface,
                 disabledContentColor = LifeOsColors.TextSecondary
             ),

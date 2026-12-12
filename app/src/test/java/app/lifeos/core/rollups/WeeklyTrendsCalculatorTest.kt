@@ -188,6 +188,44 @@ class WeeklyTrendsCalculatorTest {
         assertNull(report.sleepDuration.deltaText)
     }
 
+    @Test
+    fun monthlyWindow_computesAvgStepsAndPatternInsights() {
+        val rollups = listOf(
+            sampleRollup(
+                date = "2026-12-01",
+                sleepDurationMs = 8L * 3_600_000L,
+                tasksDone = 4,
+                tasksOpen = 0,
+                stepCount = 8_000
+            ),
+            sampleRollup(
+                date = "2026-12-02",
+                sleepDurationMs = 7L * 3_600_000L + 1_800_000L,
+                tasksDone = 3,
+                tasksOpen = 1,
+                stepCount = 7_500
+            ),
+            sampleRollup(
+                date = "2026-12-03",
+                sleepDurationMs = 5L * 3_600_000L,
+                tasksDone = 1,
+                tasksOpen = 3,
+                stepCount = 6_500
+            )
+        )
+
+        val report = WeeklyTrendsCalculator.compute(
+            currentWindowRollups = rollups,
+            windowDays = 30
+        )
+
+        assertTrue(report.avgSteps.hasEnoughData)
+        assertEquals("7,333", report.avgSteps.formattedValue)
+        assertTrue(report.insights.isNotEmpty())
+        assertTrue(report.insights.any { it.title.contains("task focus") })
+        assertTrue(report.insights.any { it.title.contains("3-day cadence") })
+    }
+
     private fun sampleRollup(
         date: String,
         sleepDurationMs: Long? = null,
@@ -197,6 +235,7 @@ class WeeklyTrendsCalculatorTest {
         tasksDoneLate: Int = 0,
         tasksMissed: Int = 0,
         tasksOpen: Int = 0,
+        stepCount: Int = 0,
         avgMood: Double? = null,
         avgEnergy: Double? = null,
         avgStress: Double? = null
@@ -212,6 +251,7 @@ class WeeklyTrendsCalculatorTest {
         avgMood = avgMood,
         avgEnergy = avgEnergy,
         avgStress = avgStress,
-        sleepDurationMs = sleepDurationMs
+        sleepDurationMs = sleepDurationMs,
+        stepCount = stepCount
     )
 }

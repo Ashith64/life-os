@@ -316,7 +316,9 @@ class JournalViewModel @Inject constructor(
         }
     }
 
-    private fun selectDate(localDate: String) {
+    fun selectDate(localDate: String) {
+        val today = todayDateFlow.value
+        if (localDate.isEmpty() || (today.isNotEmpty() && localDate > today)) return
         selectedDateFlow.value = localDate
         viewModelScope.launch {
             val entry = journalRepository.getEntryForDate(localDate)

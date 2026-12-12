@@ -61,7 +61,7 @@ fun SleepArcGauge(
     size: Dp = 124.dp,
     strokeWidth: Dp = 10.dp,
     startColor: Color = LifeOsColors.Indigo,
-    endColor: Color = LifeOsColors.Violet,
+    endColor: Color = LifeOsColors.Cyan,
     trackColor: Color = LifeOsColors.TrackSurface,
     centerContent: @Composable BoxScope.() -> Unit = {}
 ) {
@@ -429,6 +429,52 @@ fun CapsuleProgressBar(
                     .background(Brush.horizontalGradient(listOf(startColor, endColor)))
             )
         }
+    }
+}
+
+/**
+ * Animated Sleep Window timeline bar showing Bed -> Wake span matching Stitch Sleep & Recovery.
+ */
+@Composable
+fun SleepWindowTimeline(
+    bedLabel: String,
+    wakeLabel: String,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+    targetMs: Long = 8L * 60L * 60L * 1_000L
+) {
+    val progress = (durationMs.toFloat() / targetMs.toFloat()).coerceIn(0.08f, 1f)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Bed $bedLabel",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = LifeOsColors.TextPrimary
+            )
+            Text(
+                text = "->",
+                style = MaterialTheme.typography.labelSmall,
+                color = LifeOsColors.TextSecondary
+            )
+            Text(
+                text = "Wake $wakeLabel",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = LifeOsColors.TextPrimary
+            )
+        }
+        CapsuleProgressBar(
+            progress = progress,
+            startColor = LifeOsColors.Indigo,
+            endColor = LifeOsColors.Cyan,
+            height = 8.dp
+        )
     }
 }
 

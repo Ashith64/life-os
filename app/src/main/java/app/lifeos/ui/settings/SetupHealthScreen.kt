@@ -70,7 +70,6 @@ fun SetupHealthScreen(
     biometricCapability: BiometricCapability,
     driveConnected: Boolean,
     onOpenDriveBackup: () -> Unit,
-    onOpenEncryption: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -269,19 +268,6 @@ fun SetupHealthScreen(
             isReady = driveConnected,
             isStub = false,
             onClick = onOpenDriveBackup
-        ),
-        HealthCheckItem(
-            id = "local_encryption",
-            title = "Local Encryption",
-            description = if (healthStatus.isEncryptionEnabled) {
-                "On-device LifeLog files and Drive backups are encrypted with Tink. Tap to manage."
-            } else {
-                "Optional: enable Tink AES-256 encryption for local LifeLog files and Drive backups."
-            },
-            statusLabel = if (healthStatus.isEncryptionEnabled) "ENABLED" else "OFF",
-            isReady = healthStatus.isEncryptionEnabled,
-            isStub = false,
-            onClick = onOpenEncryption
         ),
         HealthCheckItem(
             id = "health_connect",

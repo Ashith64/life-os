@@ -1,9 +1,16 @@
 package app.lifeos.ui.screen
 
 import android.util.LruCache
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ButtonDefaults
@@ -41,18 +48,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.lifeos.ui.components.ObsidianSplineChart
 import app.lifeos.ui.theme.LifeOsColors
+import app.lifeos.ui.theme.pressScaleClickable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -91,6 +101,7 @@ fun ScreenTimeScreen(
     }
 
     val displayedTotalMs = maxOf(uiState.totalScreenOnMs, uiState.totalAppForegroundMs)
+    val topApp = uiState.topApps.firstOrNull()
 
     Box(
         modifier = modifier
@@ -102,9 +113,9 @@ fun ScreenTimeScreen(
                 .fillMaxSize()
                 .statusBarsPadding(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Header
+            // 1. Minimal Editorial Header
             item(key = "screen_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -113,33 +124,75 @@ fun ScreenTimeScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
+                            text = "ATTENTION",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LifeOsColors.Amber
+                        )
+                        Text(
                             text = "Screen Time",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
                             color = LifeOsColors.TextPrimary
                         )
-                        if (uiState.selectedDate.isNotEmpty()) {
-                            Text(
-                                text = uiState.selectedDate,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = LifeOsColors.TextSecondary
-                            )
-                        }
                     }
 
-                    IconButton(onClick = onRefreshNow) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh screen time",
-                            tint = LifeOsColors.TextSecondary
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = LifeOsColors.SurfaceCard,
+                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        IconButton(onClick = onRefreshNow) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh screen time",
+                                tint = LifeOsColors.Amber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            // 2. Permission prompt if Usage Access is off
+            // 2. 7-Day Circular Pill Ribbon
+            if (uiState.weeklyBars.isNotEmpty()) {
+                item(key = "screen_day_ribbon", contentType = "ribbon") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        uiState.weeklyBars.forEach { day ->
+                            val selected = day.localDate == uiState.selectedDate
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) LifeOsColors.Amber else LifeOsColors.SurfaceCard
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) LifeOsColors.Amber else LifeOsColors.HairlineBorder,
+                                        CircleShape
+                                    )
+                                    .pressScaleClickable { onSelectDate(day.localDate) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = day.shortLabel.take(3),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.Black else LifeOsColors.TextSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Permission Prompt if Usage Access is off
             if (!uiState.hasUsageAccess) {
                 item(key = "usage_access_banner", contentType = "banner") {
                     Surface(
@@ -184,57 +237,78 @@ fun ScreenTimeScreen(
                 }
             }
 
-            // 3. Hero Screen Time + 7-Day Amber Spline Card
+            // 4. Ambient Amber Hero + 7D Spline Card
             item(key = "screen_hero_spline", contentType = "chart") {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = LifeOsColors.SurfaceCard,
-                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
-                    modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF1F160A),
+                                    LifeOsColors.SurfaceCard
+                                )
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            LifeOsColors.Amber.copy(alpha = 0.22f),
+                            RoundedCornerShape(24.dp)
+                        )
+                        .padding(18.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PhoneAndroid,
-                                    contentDescription = null,
-                                    tint = LifeOsColors.Amber,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "DAILY SCREEN",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = LifeOsColors.TextSecondary
-                                )
-                            }
-
                             Text(
-                                text = "${uiState.topApps.size} active apps",
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                text = uiState.selectedDate.ifEmpty { "Daily Screen" },
+                                style = MaterialTheme.typography.labelMedium.copy(
                                     fontFeatureSettings = "tnum"
                                 ),
                                 color = LifeOsColors.TextSecondary
                             )
+
+                            if (topApp != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = LifeOsColors.Amber.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, LifeOsColors.Amber.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "#1 ${topApp.displayLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LifeOsColors.Amber,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
 
-                        Text(
-                            text = formatDuration(displayedTotalMs),
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontFeatureSettings = "tnum"
-                            ),
-                            fontWeight = FontWeight.Bold,
-                            color = LifeOsColors.TextPrimary
-                        )
+                        AnimatedContent(
+                            targetState = formatDuration(displayedTotalMs),
+                            transitionSpec = {
+                                fadeIn(tween(200, easing = FastOutSlowInEasing))
+                                    .togetherWith(fadeOut(tween(140)))
+                            },
+                            label = "screenTotal"
+                        ) { totalText ->
+                            Text(
+                                text = totalText,
+                                fontSize = 36.sp,
+                                lineHeight = 40.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = LifeOsColors.TextPrimary,
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
 
                         if (uiState.weeklyBars.isNotEmpty()) {
                             ObsidianSplineChart(
@@ -243,21 +317,35 @@ fun ScreenTimeScreen(
                                 lineStartColor = LifeOsColors.Amber,
                                 lineEndColor = LifeOsColors.AmberLight,
                                 onSelectDate = onSelectDate,
-                                chartHeight = 152.dp
+                                chartHeight = 148.dp
                             )
                         }
                     }
                 }
             }
 
-            // 4. App Breakdown Header
+            // 5. App Breakdown Header
             item(key = "hdr_apps", contentType = "header") {
-                Text(
-                    text = "TOP APPLICATIONS",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LifeOsColors.TextSecondary,
-                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "TOP APPLICATIONS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LifeOsColors.TextSecondary
+                    )
+                    Text(
+                        text = "${uiState.topApps.size} apps",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = LifeOsColors.TextSecondary
+                    )
+                }
             }
 
             if (uiState.topApps.isEmpty()) {
@@ -385,7 +473,6 @@ private fun ObsidianAppUsageRow(item: AppUsageDisplayItem) {
                     )
                 }
 
-                // Static bar in LazyColumn (zero per-row animation overhead at 120Hz)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

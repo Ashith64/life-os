@@ -278,7 +278,7 @@ private fun OpeningMotivationOverlay(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF141528),
+                        Color(0xFF0A1424),
                         LifeOsColors.Canvas,
                         LifeOsColors.Canvas
                     )
