@@ -146,63 +146,63 @@ object MotivationEngine {
     fun personalizedDashboardQuote(ctx: DashboardMotivationContext): String {
         val firstName = ctx.userName.trim().substringBefore(' ')
         val who = firstName.takeIf { it.isNotEmpty() }
-        val addr = who?.let { "$it, " }.orEmpty()
+        val addr = who?.let { "$it — " }.orEmpty()
         val h = ctx.hour.coerceIn(0, 23)
 
-        // 1. Live emotional & physiological check-in awareness
+        // 1. Live emotional & physiological check-in awareness (concise, warm, sharp)
         if (ctx.stress != null && ctx.stress >= 4) {
             return if (h >= 19) {
-                "${addr}heavy stress logged today — step away from screens early and let tonight restore your baseline."
+                "${addr}high stress today. Close the screens early and let tonight reset you."
             } else {
-                "${addr}stress is elevated right now — slow down, pick one essential block, and mute everything else."
+                "${addr}breathe first. One priority at a time—drop the noise."
             }
         }
         if (ctx.energy != null && ctx.energy <= 2) {
             return if (ctx.stepCount < 2_500 && h in 7..18) {
-                "${addr}energy feels low — take a brief 10-minute walk before pushing through deep work."
+                "${addr}low energy right now. Ten minutes of fresh air resets the mind."
             } else {
-                "${addr}keep scope light today; consistency at 60% effort beats burning out at 100%."
+                "${addr}pace gently today; steady small wins still move mountains."
             }
         }
         if (ctx.mood != null && ctx.mood >= 4 && ctx.energy != null && ctx.energy >= 4 && h in 5..16) {
-            return "${addr}energy and mood are both peaking — protect this window for your highest-leverage work."
+            return "${addr}sharp mind, peak energy—give this hour to what truly matters."
         }
 
         // 2. Sleep recovery context
         val sleepHrs = ctx.sleepHours
         if (sleepHrs != null && sleepHrs in 0.5f..5.8f) {
-            return "${addr}running on ${ctx.sleepLabel} sleep — stick to core priorities and guard an earlier bedtime tonight."
+            return "${addr}short sleep (${ctx.sleepLabel}). Keep scope light and rest early."
         }
         if (sleepHrs != null && sleepHrs >= 7.5f && h in 4..11) {
-            return "${addr}well-rested on ${ctx.sleepLabel} sleep — launch into your hardest task before midday noise hits."
+            return "${addr}recharged at ${ctx.sleepLabel}. Win the morning before noise arrives."
         }
 
-        // 3. Task completion & screen mindfulness awareness
+        // 3. Task completion, steps & screen mindfulness awareness
         if (ctx.tasksTotal > 0 && ctx.tasksDone >= ctx.tasksTotal) {
             return if (h >= 18) {
-                "${addr}all ${ctx.tasksTotal} focus tasks done — close the day cleanly and enjoy uninterrupted rest."
+                "${addr}all ${ctx.tasksTotal} tasks cleared. You earned a quiet, unhurried evening."
             } else {
-                "${addr}all ${ctx.tasksTotal} planned tasks cleared — guard the momentum without filling space with busywork."
+                "${addr}all ${ctx.tasksTotal} tasks done—stay spacious instead of hunting busywork."
             }
         }
         if (ctx.screenHours >= 4.5f && h >= 13 && ctx.screenLabel.isNotBlank()) {
-            return "${addr}screen time reached ${ctx.screenLabel} — trade your next reflex check for 25 minutes offline."
+            return "${addr}${ctx.screenLabel} on screen today—trade the next scroll for real air."
         }
         if (ctx.stepCount >= 8_000) {
-            return "${addr}${ctx.stepCount} steps logged today — strong physical rhythm feeding clear focus."
+            return "${addr}${ctx.stepCount} steps logged—body in motion keeps clarity sharp."
         }
 
         // 4. Time-of-day + remaining tasks + personal focus tags
         val remaining = (ctx.tasksTotal - ctx.tasksDone).coerceAtLeast(0)
         return when {
             h in 4..10 && remaining > 0 ->
-                "${addr}$remaining focus ${if (remaining == 1) "task" else "tasks"} queued this morning — start with the one that moves the needle most."
+                "${addr}$remaining ${if (remaining == 1) "task" else "tasks"} ahead. Start with the hardest win first."
             h in 11..16 && remaining > 0 ->
-                "${addr}$remaining ${if (remaining == 1) "task" else "tasks"} open — protect one quiet 45-minute sprint this afternoon."
+                "${addr}$remaining open—lock in one distraction-free sprint right now."
             h in 17..20 && remaining > 0 ->
-                "${addr}$remaining ${if (remaining == 1) "task" else "tasks"} left — finish what matters now so your evening stays light."
+                "${addr}$remaining left—finish clean so tonight stays yours."
             h >= 21 || h < 4 ->
-                "${addr}late hours — wind down inputs, jot one honest line in Journal, and anchor tomorrow's rest."
+                "${addr}late hours. Dim the screen, drop one honest thought, rest deep."
             else -> sloganForDay(ctx.tags, ctx.localDate)
         }
     }

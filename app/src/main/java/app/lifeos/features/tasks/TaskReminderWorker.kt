@@ -1,16 +1,20 @@
 package app.lifeos.features.tasks
 
+import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.lifeos.MainActivity
@@ -20,6 +24,8 @@ import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.tasks.TaskRepository
 import app.lifeos.core.tasks.TaskStatus
 import app.lifeos.core.time.DayCutoff
+import app.lifeos.features.reminders.ExactAlarmHelper
+import app.lifeos.features.reminders.ReminderAlarmReceiver
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,10 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,6 +45,16 @@ class TaskReminderWorker @AssistedInject constructor(
     private val taskRepository: TaskRepository,
     private val scheduler: TaskReminderScheduler
 ) : CoroutineWorker(appContext, params) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        ensureNotificationChannel(applicationContext)
+        val notif: Notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.life_os_logo)
+            .setContentTitle("Checking daily rituals")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        return ForegroundInfo(NOTIFICATION_ID, notif)
+    }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = preferencesRepository.preferences.first()
@@ -58,12 +71,18 @@ class TaskReminderWorker @AssistedInject constructor(
         val openTemplatesToday = taskRepository.observeInstancesForDate(today)
             .first()
             .filter { it.templateId != null && it.status == TaskStatus.OPEN }
+        val activeTemplatesCount = taskRepository.observeAllTemplates()
+            .first()
+            .count { !it.archived }
 
-        if (openTemplatesToday.isNotEmpty() && DeviceHealthChecker.hasPostNotifications(applicationContext)) {
-            postDailyRitualNotification(applicationContext, openTemplatesToday.map { it.title })
+        if (DeviceHealthChecker.hasPostNotifications(applicationContext)) {
+            postDailyRitualNotification(
+                context = applicationContext,
+                openTitles = openTemplatesToday.map { it.title },
+                hasActiveTemplates = activeTemplatesCount > 0
+            )
         }
 
-        // Schedule tomorrow's trigger at exact user-configured time
         scheduler.scheduleDaily(
             enabled = true,
             hour = prefs.taskReminderHour,
@@ -73,7 +92,73 @@ class TaskReminderWorker @AssistedInject constructor(
         Result.success()
     }
 
-    private fun postDailyRitualNotification(context: Context, titles: List<String>) {
+    private fun postDailyRitualNotification(
+        context: Context,
+        openTitles: List<String>,
+        hasActiveTemplates: Boolean
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        ensureNotificationChannel(context)
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val (title, body, expanded) = when {
+            openTitles.size == 1 -> Triple(
+                "Today's Focus Ritual",
+                openTitles.first(),
+                openTitles.first()
+            )
+            openTitles.isNotEmpty() -> Triple(
+                "Today's Focus Rituals (${openTitles.size})",
+                openTitles.take(3).joinToString(" • "),
+                openTitles.joinToString("\n") { "• $it" }
+            )
+            hasActiveTemplates -> Triple(
+                "Daily Focus Rituals",
+                "All today's rituals are done — tap to review.",
+                "All today's rituals are done — tap to review."
+            )
+            else -> Triple(
+                "Daily Focus Rituals",
+                "Tap to add your first daily focus ritual.",
+                "Tap to add your first daily focus ritual."
+            )
+        }
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.life_os_logo)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun ensureNotificationChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -83,44 +168,6 @@ class TaskReminderWorker @AssistedInject constructor(
             description = "Scheduled reminders for your recurring daily task templates"
         }
         manager?.createNotificationChannel(channel)
-
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            NOTIFICATION_ID,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val summary = if (titles.size == 1) {
-            titles.first()
-        } else {
-            "${titles.size} daily rituals ready: ${titles.take(3).joinToString(" • ")}"
-        }
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.life_os_logo)
-            .setContentTitle("Today's Focus Rituals")
-            .setContentText(summary)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(titles.joinToString("\n") { "• $it" }))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
-
-        runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
-                androidx.core.content.ContextCompat.checkSelfPermission(
-                    context,
-                    android.Manifest.permission.POST_NOTIFICATIONS
-                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                return
-            }
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-        }
     }
 
     companion object {
@@ -139,37 +186,22 @@ class TaskReminderScheduler @Inject constructor(
         minute: Int,
         forceNextDay: Boolean = false
     ) {
-        val workManager = WorkManager.getInstance(context)
-        if (!enabled) {
-            workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
-            return
-        }
+        // Cancel any legacy delayed WorkManager job from earlier builds
+        WorkManager.getInstance(context).cancelUniqueWork(LEGACY_WORK_NAME)
 
-        val zone = ZoneId.systemDefault()
-        val now = ZonedDateTime.now(zone)
-        var target = LocalDate.now(zone)
-            .atTime(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
-            .atZone(zone)
-
-        if (forceNextDay || !target.isAfter(now)) {
-            target = target.plusDays(1L)
-        }
-
-        val delayMs = (target.toInstant().toEpochMilli() - now.toInstant().toEpochMilli())
-            .coerceAtLeast(60_000L)
-
-        val request = OneTimeWorkRequestBuilder<TaskReminderWorker>()
-            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-            .build()
-
-        workManager.enqueueUniqueWork(
-            UNIQUE_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
-            request
+        ExactAlarmHelper.scheduleDailyAlarm(
+            context = context,
+            reminderType = ReminderAlarmReceiver.TYPE_TASK,
+            requestCode = ALARM_REQUEST_CODE,
+            enabled = enabled,
+            hour24 = hour,
+            minute = minute,
+            forceNextDay = forceNextDay
         )
     }
 
     companion object {
-        private const val UNIQUE_WORK_NAME = "lifeos_daily_task_reminder"
+        private const val LEGACY_WORK_NAME = "lifeos_daily_task_reminder"
+        private const val ALARM_REQUEST_CODE = 5102
     }
 }

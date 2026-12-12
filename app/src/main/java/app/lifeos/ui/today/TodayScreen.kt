@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,12 +25,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -64,21 +69,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import app.lifeos.R
 import app.lifeos.core.checkins.CheckInRecord
 import app.lifeos.core.db.entity.TaskInstanceEntity
@@ -99,7 +110,7 @@ import java.util.Locale
 
 private const val DAILY_STEP_GOAL = 8_000f
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TodayScreen(
     uiState: TodayUiState,
@@ -201,6 +212,7 @@ fun TodayScreen(
         modifier = modifier
             .fillMaxSize()
             .background(LifeOsColors.Canvas)
+            .imePadding()
     ) {
         LazyColumn(
             modifier = Modifier
@@ -227,9 +239,15 @@ fun TodayScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
-                                .border(1.dp, LifeOsColors.Cyan.copy(alpha = 0.45f), CircleShape)
+                                .border(
+                                    width = 1.5.dp,
+                                    brush = Brush.linearGradient(
+                                        listOf(LifeOsColors.Cyan, LifeOsColors.Indigo)
+                                    ),
+                                    shape = CircleShape
+                                )
                                 .background(LifeOsColors.SurfaceCard),
                             contentAlignment = Alignment.Center
                         ) {
@@ -730,7 +748,12 @@ fun TodayScreen(
                         height = 5.dp
                     )
 
-                    // Inline + New focus task... capsule (no popup sheet friction)
+                    // Keyboard-safe inline focus task bar
+                    val taskFocusRequester = remember { FocusRequester() }
+                    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+                    val taskInputScope = rememberCoroutineScope()
+                    var isTaskFieldFocused by remember { mutableStateOf(false) }
+
                     val submitInlineTask = {
                         val trimmed = extraTaskInput.trim()
                         if (trimmed.isNotEmpty()) {
@@ -740,58 +763,90 @@ fun TodayScreen(
                     }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = LifeOsColors.SurfaceCard,
+                        color = Color(0xFF0C1018),
                         border = BorderStroke(
                             1.dp,
-                            if (extraTaskInput.isNotBlank()) {
-                                LifeOsColors.Emerald.copy(alpha = 0.5f)
-                            } else {
-                                LifeOsColors.HairlineBorder
+                            when {
+                                extraTaskInput.isNotBlank() -> LifeOsColors.Cyan.copy(alpha = 0.7f)
+                                isTaskFieldFocused -> LifeOsColors.Indigo.copy(alpha = 0.65f)
+                                else -> LifeOsColors.HairlineBorder
                             }
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(bringIntoViewRequester)
+                            .clickable { taskFocusRequester.requestFocus() }
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = "Add task",
-                                tint = if (extraTaskInput.isNotBlank()) LifeOsColors.Emerald else LifeOsColors.TextSecondary,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clickable(enabled = extraTaskInput.isNotBlank()) { submitInlineTask() }
+                                tint = if (extraTaskInput.isNotBlank() || isTaskFieldFocused) {
+                                    LifeOsColors.Cyan
+                                } else {
+                                    LifeOsColors.TextSecondary
+                                },
+                                modifier = Modifier.size(19.dp)
                             )
                             BasicTextField(
                                 value = extraTaskInput,
                                 onValueChange = { extraTaskInput = it },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = LifeOsColors.TextPrimary
+                                    color = LifeOsColors.TextPrimary,
+                                    fontSize = 15.sp
                                 ),
-                                cursorBrush = SolidColor(LifeOsColors.Emerald),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                cursorBrush = SolidColor(LifeOsColors.Cyan),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Done
+                                ),
                                 keyboardActions = KeyboardActions(onDone = { submitInlineTask() }),
                                 decorationBox = { innerField ->
                                     if (extraTaskInput.isEmpty()) {
                                         Text(
-                                            text = "New focus task...",
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            text = "Add a focus task...",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
                                             color = LifeOsColors.TextSecondary
                                         )
                                     }
                                     innerField()
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(taskFocusRequester)
+                                    .onFocusChanged { focusState ->
+                                        isTaskFieldFocused = focusState.isFocused
+                                        if (focusState.isFocused) {
+                                            taskInputScope.launch {
+                                                bringIntoViewRequester.bringIntoView()
+                                            }
+                                        }
+                                    }
                             )
+                            if (extraTaskInput.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { extraTaskInput = "" },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear",
+                                        tint = LifeOsColors.TextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                             if (extraTaskInput.isNotBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = LifeOsColors.Emerald,
+                                    color = LifeOsColors.Cyan,
                                     modifier = Modifier.pressScaleClickable { submitInlineTask() }
                                 ) {
                                     Text(
@@ -799,7 +854,7 @@ fun TodayScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.Black,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
                             }
@@ -818,7 +873,7 @@ fun TodayScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "No tasks today yet. Type above to add your first focus item.",
+                            text = "No tasks for today.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LifeOsColors.TextSecondary,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)

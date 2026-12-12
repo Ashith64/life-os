@@ -49,15 +49,15 @@ object LifeOsColors {
     val TextPrimary = OledTextPrimary
     val TextSecondary = OledTextMuted
 
-    val Cyan = Color(0xFF38BDF8)
-    val Teal = Color(0xFF0EA5E9)
-    val Indigo = Color(0xFF3B82F6)
-    val Amber = AccentScreen
+    val Cyan = Color(0xFF38BDF8)      // Signature Sky Blue: primary actions, Sleep & Focus
+    val Teal = Color(0xFF0284C7)      // Deep Blue accent
+    val Indigo = Color(0xFF3B82F6)    // Electric Blue: gradients & Sleep arc
+    val Amber = AccentScreen          // Warm Amber: Attention / Screen Time
     val AmberLight = AccentScreenEnd
-    val Emerald = AccentHealth
+    val Emerald = AccentHealth        // Mint Green: Completed Tasks & Movement
     val EmeraldLight = AccentHealthEnd
-    val Gold = Color(0xFFFACC15)
-    val Coral = Color(0xFFFB7185)
+    val Gold = Color(0xFFFACC15)      // Warm Gold: Highlights
+    val Coral = Color(0xFFFB7185)     // Rose: Stress & Overdue alerts
 }
 
 // Semantic status tokens

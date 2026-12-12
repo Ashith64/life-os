@@ -320,9 +320,15 @@ private fun OpeningMotivationOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(96.dp)
                     .clip(CircleShape)
-                    .border(1.dp, LifeOsColors.HairlineBorder, CircleShape)
+                    .border(
+                        width = 2.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(LifeOsColors.Cyan, LifeOsColors.Indigo)
+                        ),
+                        shape = CircleShape
+                    )
                     .background(LifeOsColors.SurfaceCard),
                 contentAlignment = Alignment.Center
             ) {
@@ -330,7 +336,7 @@ private fun OpeningMotivationOverlay(
                     painter = painterResource(id = R.drawable.life_os_logo),
                     contentDescription = "Life OS",
                     modifier = Modifier
-                        .size(74.dp)
+                        .size(80.dp)
                         .clip(CircleShape)
                 )
             }

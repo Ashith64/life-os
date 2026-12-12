@@ -40,7 +40,7 @@ class MotivationEngineTest {
             )
         )
         assertTrue(highStress.contains("Ashith"))
-        assertTrue(highStress.contains("stress", ignoreCase = true))
+        assertTrue(highStress.contains("stress", ignoreCase = true) || highStress.contains("priority", ignoreCase = true))
 
         val shortSleep = MotivationEngine.personalizedDashboardQuote(
             MotivationEngine.DashboardMotivationContext(

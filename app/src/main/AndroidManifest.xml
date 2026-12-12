@@ -18,6 +18,7 @@
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- Google Drive backup only (Phase 5) — no other network traffic -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -73,15 +74,23 @@
             android:name=".collectors.sleep.SleepApiReceiver"
             android:exported="false" />
 
-        <!-- Re-register Sleep API & WorkManager schedules after device reboot or app update -->
+        <!-- Re-register Sleep API & exact daily reminder alarms after reboot, update, or clock changes -->
         <receiver
             android:name=".collectors.sleep.SleepBootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- Exact-minute alarm target for daily Task Ritual & Journal reminders -->
+        <receiver
+            android:name=".features.reminders.ReminderAlarmReceiver"
+            android:exported="false" />
 
         <!-- Disable default WorkManager auto-initializer so LifeOsApp provides HiltWorkerFactory -->
         <provider

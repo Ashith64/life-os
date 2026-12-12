@@ -1,6 +1,7 @@
 package app.lifeos.features.journal
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,8 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.lifeos.MainActivity
@@ -22,6 +22,8 @@ import app.lifeos.R
 import app.lifeos.core.journal.JournalRepository
 import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.time.DayCutoff
+import app.lifeos.features.reminders.ExactAlarmHelper
+import app.lifeos.features.reminders.ReminderAlarmReceiver
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -29,10 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -44,6 +43,16 @@ class JournalReminderWorker @AssistedInject constructor(
     private val journalRepository: JournalRepository,
     private val scheduler: JournalReminderScheduler
 ) : CoroutineWorker(appContext, params) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        ensureNotificationChannel(applicationContext)
+        val notif: Notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.life_os_logo)
+            .setContentTitle("Daily Journal")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        return ForegroundInfo(NOTIFICATION_ID, notif)
+    }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val prefs = preferencesRepository.preferences.first()
@@ -60,9 +69,7 @@ class JournalReminderWorker @AssistedInject constructor(
         val hasWrittenToday = existingEntry != null &&
             (existingEntry.freeText.isNotBlank() || existingEntry.answers.length > 2)
 
-        if (!hasWrittenToday) {
-            postJournalReminderNotification(applicationContext)
-        }
+        postJournalReminderNotification(applicationContext, hasWrittenToday)
 
         scheduler.scheduleDaily(
             enabled = true,
@@ -73,7 +80,10 @@ class JournalReminderWorker @AssistedInject constructor(
         Result.success()
     }
 
-    private fun postJournalReminderNotification(context: Context) {
+    private fun postJournalReminderNotification(
+        context: Context,
+        hasWrittenToday: Boolean
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 context,
@@ -83,15 +93,7 @@ class JournalReminderWorker @AssistedInject constructor(
             return
         }
 
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Journal Reminder",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Daily reminder to capture your evening journal reflection."
-        }
-        manager?.createNotificationChannel(channel)
+        ensureNotificationChannel(context)
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -106,10 +108,16 @@ class JournalReminderWorker @AssistedInject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val message = if (hasWrittenToday) {
+            "Add a closing reflection or voice note for today."
+        } else {
+            "Take a quiet minute to capture how today went."
+        }
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.life_os_logo)
             .setContentTitle("Daily Journal Check-In")
-            .setContentText("Take a minute to capture how today went.")
+            .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
@@ -118,6 +126,18 @@ class JournalReminderWorker @AssistedInject constructor(
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         }
+    }
+
+    private fun ensureNotificationChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Journal Reminder",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Daily reminder to capture your journal reflection."
+        }
+        manager?.createNotificationChannel(channel)
     }
 
     companion object {
@@ -137,37 +157,22 @@ class JournalReminderScheduler @Inject constructor(
         minute: Int,
         forceNextDay: Boolean = false
     ) {
-        val workManager = WorkManager.getInstance(context)
-        if (!enabled) {
-            workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
-            return
-        }
+        // Cancel any legacy delayed WorkManager job from earlier builds
+        WorkManager.getInstance(context).cancelUniqueWork(LEGACY_WORK_NAME)
 
-        val zone = ZoneId.systemDefault()
-        val now = ZonedDateTime.now(zone)
-        var target = LocalDate.now(zone)
-            .atTime(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
-            .atZone(zone)
-
-        if (forceNextDay || !target.isAfter(now)) {
-            target = target.plusDays(1L)
-        }
-
-        val delayMs = (target.toInstant().toEpochMilli() - now.toInstant().toEpochMilli())
-            .coerceAtLeast(60_000L)
-
-        val request = OneTimeWorkRequestBuilder<JournalReminderWorker>()
-            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-            .build()
-
-        workManager.enqueueUniqueWork(
-            UNIQUE_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
-            request
+        ExactAlarmHelper.scheduleDailyAlarm(
+            context = context,
+            reminderType = ReminderAlarmReceiver.TYPE_JOURNAL,
+            requestCode = ALARM_REQUEST_CODE,
+            enabled = enabled,
+            hour24 = hour,
+            minute = minute,
+            forceNextDay = forceNextDay
         )
     }
 
     companion object {
-        private const val UNIQUE_WORK_NAME = "lifeos_daily_journal_reminder"
+        private const val LEGACY_WORK_NAME = "lifeos_daily_journal_reminder"
+        private const val ALARM_REQUEST_CODE = 5104
     }
 }

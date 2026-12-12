@@ -15,6 +15,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -787,7 +788,8 @@ fun JournalScreen(
                             StaticWaveformBars(
                                 seed = audio.id,
                                 activeColor = if (isPlaying) LifeOsColors.Cyan else LifeOsColors.Cyan.copy(alpha = 0.55f),
-                                progressFraction = if (isPlaying) audioProgress else 0.54f
+                                progressFraction = if (isPlaying) audioProgress else 0.54f,
+                                isPlaying = isPlaying
                             )
                         }
 
@@ -955,15 +957,16 @@ fun JournalScreen(
                     val mins = recordingSeconds / 60
                     val secs = recordingSeconds % 60
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         RecordingPulseDot(color = LifeOsColors.Coral)
+                        RecordingEqualizerBars(color = LifeOsColors.Cyan)
                         Text(
                             text = String.format(Locale.US, "%02d:%02d", mins, secs),
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            color = LifeOsColors.Coral
+                            color = LifeOsColors.TextPrimary
                         )
                         TextButton(onClick = { stopAndReleaseRecorder(save = false) }) {
                             Text("Cancel", color = LifeOsColors.TextSecondary)
@@ -1179,13 +1182,29 @@ private fun InAppVideoPlayerDialog(
 private fun StaticWaveformBars(
     seed: Long,
     activeColor: Color,
-    progressFraction: Float = 0.54f
+    progressFraction: Float = 0.54f,
+    isPlaying: Boolean = false
 ) {
     val heights = remember(seed) {
         List(26) { i ->
-            val h = ((seed * 31L + i * 17L) % 100L).toInt().coerceIn(20, 100)
+            val h = ((seed * 31L + i * 17L) % 100L).toInt().coerceIn(22, 100)
             h / 100f
         }
+    }
+    val wavePhase = if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "voicePlayWave")
+        val phase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * kotlin.math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wavePhase"
+        )
+        phase
+    } else {
+        0f
     }
     Canvas(
         modifier = Modifier
@@ -1196,12 +1215,52 @@ private fun StaticWaveformBars(
         val step = size.width / count.toFloat()
         val barWidth = (step * 0.56f).coerceAtLeast(2.dp.toPx())
         val activeCutoff = (progressFraction.coerceIn(0f, 1f) * count).toInt().coerceAtLeast(1)
-        heights.forEachIndexed { idx, frac ->
-            val barH = size.height * frac
+        heights.forEachIndexed { idx, baseFrac ->
+            val animatedFrac = if (isPlaying) {
+                val wave = 0.72f + 0.28f * kotlin.math.sin(wavePhase + idx * 0.55f)
+                (baseFrac * wave).coerceIn(0.18f, 1f)
+            } else {
+                baseFrac
+            }
+            val barH = size.height * animatedFrac
             val top = (size.height - barH) / 2f
             drawRoundRect(
                 color = if (idx < activeCutoff) activeColor else LifeOsColors.TrackSurface,
                 topLeft = Offset(idx * step, top),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecordingEqualizerBars(color: Color) {
+    val transition = rememberInfiniteTransition(label = "voiceEq")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * kotlin.math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "eqPhase"
+    )
+    Canvas(
+        modifier = Modifier
+            .width(46.dp)
+            .height(20.dp)
+    ) {
+        val barCount = 9
+        val step = size.width / barCount.toFloat()
+        val barWidth = (step * 0.52f).coerceAtLeast(2.dp.toPx())
+        for (i in 0 until barCount) {
+            val amp = 0.25f + 0.75f * ((kotlin.math.sin(phase + i * 0.85f) + 1f) * 0.5f)
+            val barH = size.height * amp
+            val top = (size.height - barH) / 2f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(i * step, top),
                 size = Size(barWidth, barH),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )

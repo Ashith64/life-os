@@ -517,9 +517,15 @@ private fun MoreTabScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(58.dp)
                                     .clip(CircleShape)
-                                    .border(2.dp, LifeOsColors.Cyan.copy(alpha = 0.85f), CircleShape)
+                                    .border(
+                                        width = 2.dp,
+                                        brush = Brush.linearGradient(
+                                            listOf(LifeOsColors.Cyan, LifeOsColors.Indigo)
+                                        ),
+                                        shape = CircleShape
+                                    )
                                     .background(LifeOsColors.SurfaceElevated),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -527,7 +533,7 @@ private fun MoreTabScreen(
                                     painter = painterResource(id = R.drawable.life_os_logo),
                                     contentDescription = "Life OS",
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(46.dp)
                                         .clip(CircleShape)
                                 )
                             }
@@ -686,7 +692,7 @@ private fun MoreTabScreen(
                             icon = Icons.Rounded.PhoneAndroid,
                             accent = LifeOsColors.Amber,
                             title = "Screen & App Usage",
-                            subtitle = "Track screen intervals & foreground apps",
+                            subtitle = "Foreground screen tracking",
                             checked = preferences.screenEnabled && preferences.appSessionEnabled,
                             onCheckedChange = { enabled ->
                                 onToggleStream(EventStreams.SCREEN, enabled)
@@ -700,7 +706,7 @@ private fun MoreTabScreen(
                             icon = Icons.Rounded.NightsStay,
                             accent = LifeOsColors.Cyan,
                             title = "Sleep Telemetry",
-                            subtitle = "Health Connect & passive Sleep API",
+                            subtitle = "Auto bedtime & wake detection",
                             checked = preferences.sleepEnabled,
                             onCheckedChange = { onToggleStream(EventStreams.SLEEP_API, it) }
                         )
@@ -711,7 +717,7 @@ private fun MoreTabScreen(
                             icon = Icons.Rounded.NightsStay,
                             accent = LifeOsColors.Indigo,
                             title = "Wake-up Sleep Check",
-                            subtitle = "Auto-prompt on wakeup for times & quality",
+                            subtitle = "Morning confirm & quality alert",
                             checked = preferences.sleepWakeupReminderEnabled,
                             onCheckedChange = onToggleSleepWakeupReminder
                         )
@@ -722,7 +728,7 @@ private fun MoreTabScreen(
                             icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
                             accent = LifeOsColors.Emerald,
                             title = "Daily Steps",
-                            subtitle = "Sync step totals from Health Connect",
+                            subtitle = "Health Connect step sync",
                             checked = preferences.stepsEnabled,
                             onCheckedChange = { onToggleStream(EventStreams.STEPS, it) }
                         )
