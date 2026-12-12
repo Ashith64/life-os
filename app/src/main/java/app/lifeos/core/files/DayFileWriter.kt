@@ -160,7 +160,6 @@ class DayFileWriter(
     companion object {
         const val FILE_EVENTS_SCREEN = "events_screen.jsonl"
         const val FILE_EVENTS_APP_SESSION = "events_app_session.jsonl"
-        const val FILE_EVENTS_WEB = "events_web.jsonl"
         const val FILE_EVENTS_SLEEP_API = "events_sleep_api.jsonl"
         const val FILE_EVENTS_CHECKIN = "events_checkin.jsonl"
         const val FILE_EVENTS_MISC = "events_misc.jsonl"
@@ -173,7 +172,6 @@ class DayFileWriter(
         val ALL_EVENT_FILE_NAMES: List<String> = listOf(
             FILE_EVENTS_SCREEN,
             FILE_EVENTS_APP_SESSION,
-            FILE_EVENTS_WEB,
             FILE_EVENTS_SLEEP_API,
             FILE_EVENTS_CHECKIN,
             FILE_EVENTS_MISC
@@ -184,7 +182,6 @@ class DayFileWriter(
         fun eventFileNameForStream(stream: String): String = when (stream) {
             EventStreams.SCREEN -> FILE_EVENTS_SCREEN
             EventStreams.APP_SESSION -> FILE_EVENTS_APP_SESSION
-            EventStreams.WEB -> FILE_EVENTS_WEB
             EventStreams.SLEEP_API -> FILE_EVENTS_SLEEP_API
             EventStreams.CHECKIN -> FILE_EVENTS_CHECKIN
             else -> FILE_EVENTS_MISC

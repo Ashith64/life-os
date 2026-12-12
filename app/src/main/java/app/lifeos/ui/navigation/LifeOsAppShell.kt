@@ -4,8 +4,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -180,19 +178,16 @@ fun LifeOsAppShell(
             navController = navController,
             startDestination = TopLevelTab.TODAY.route,
             enterTransition = {
-                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                    slideInHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) { it / 12 }
+                fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
             },
             exitTransition = {
-                fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
             },
             popEnterTransition = {
-                fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                    slideInHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) { -it / 12 }
+                fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
             },
             popExitTransition = {
-                fadeOut(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
-                    slideOutHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { it / 12 }
+                fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
             },
             modifier = Modifier
                 .fillMaxSize()
@@ -714,15 +709,6 @@ private fun MoreTabScreen(
                     checked = preferences.sleepEnabled,
                     shape = LifeOsGroupedShapes.VerticalMiddle,
                     onCheckedChange = { onToggleStream(EventStreams.SLEEP_API, it) }
-                )
-            }
-            item(key = "stream_notif_count") {
-                StreamToggleTile(
-                    title = "Notification counts",
-                    subtitle = "Per-app notification totals only (never reads content)",
-                    checked = preferences.notifCountEnabled,
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
-                    onCheckedChange = { onToggleStream(EventStreams.NOTIF_COUNT, it) }
                 )
             }
             item(key = "stream_steps") {

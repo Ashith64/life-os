@@ -1,8 +1,5 @@
 package app.lifeos.ui.today
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,7 +22,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
@@ -43,12 +39,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,6 +92,7 @@ fun TodayScreen(
         else -> "$pendingTasksCount pending"
     }
     val hasDriveStrip = !uiState.driveSyncStatusText.isNullOrBlank()
+    val reversedCheckIns = remember(uiState.todayCheckIns) { uiState.todayCheckIns.asReversed() }
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -140,7 +137,6 @@ fun TodayScreen(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         modifier = Modifier
                             .weight(1f)
-                            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                             .clickable(onClick = onOpenSleep)
                     ) {
                         Column(
@@ -169,7 +165,6 @@ fun TodayScreen(
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier
                             .weight(1f)
-                            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                             .clickable(onClick = onOpenScreenTime)
                     ) {
                         Column(
@@ -258,11 +253,10 @@ fun TodayScreen(
                 }
             }
 
-            // 1a. Compact Activity & Extras card (Steps, Notifications)
+            // 1a. Compact Activity card (Steps)
             item(key = "activity_extras_card") {
                 ActivityExtrasCard(
                     stepCount = glance.stepCount,
-                    notificationCount = glance.notificationCount,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
@@ -492,13 +486,13 @@ fun TodayScreen(
             }
 
             // Recent check-ins today
-            if (uiState.todayCheckIns.isNotEmpty()) {
-                val reversed = uiState.todayCheckIns.asReversed()
+            if (reversedCheckIns.isNotEmpty()) {
                 itemsIndexed(
-                    items = reversed,
-                    key = { _, item -> "checkin_${item.id}" }
+                    items = reversedCheckIns,
+                    key = { _, item -> "checkin_${item.id}" },
+                    contentType = { _, _ -> "checkin_row" }
                 ) { index, checkIn ->
-                    val shape = if (index == reversed.lastIndex) {
+                    val shape = if (index == reversedCheckIns.lastIndex) {
                         LifeOsGroupedShapes.VerticalBottom
                     } else {
                         LifeOsGroupedShapes.VerticalMiddle
@@ -513,7 +507,6 @@ fun TodayScreen(
 @Composable
 private fun ActivityExtrasCard(
     stepCount: Int,
-    notificationCount: Int,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -521,79 +514,40 @@ private fun ActivityExtrasCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(
+        Row(
             modifier = Modifier.padding(
                 horizontal = LifeOsDimens.ListTileHorizontalPadding,
                 vertical = LifeOsDimens.ListTileVerticalPadding
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "ACTIVITY & EXTRAS",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.DirectionsWalk,
+                contentDescription = "Steps",
+                tint = MaterialTheme.colorScheme.primary
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                ActivityExtraStatCell(
-                    icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-                    value = String.format(Locale.US, "%,d", stepCount),
-                    label = "Steps",
-                    onClick = null,
-                    modifier = Modifier.weight(1f)
+                Text(
+                    text = "Steps",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                ActivityExtraStatCell(
-                    icon = Icons.Rounded.NotificationsNone,
-                    value = notificationCount.toString(),
-                    label = "Notifs",
-                    onClick = null,
-                    modifier = Modifier.weight(1f)
+                Text(
+                    text = "Daily movement",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Text(
+                text = String.format(Locale.US, "%,d", stepCount),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
-    }
-}
-
-@Composable
-private fun ActivityExtraStatCell(
-    icon: ImageVector,
-    value: String,
-    label: String,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier
-) {
-    val cellModifier = if (onClick != null) {
-        modifier.clickable(onClick = onClick)
-    } else {
-        modifier
-    }
-
-    Column(
-        modifier = cellModifier.padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -840,20 +794,24 @@ private fun CheckInHistoryRow(
     record: CheckInRecord,
     shape: Shape
 ) {
-    val timeText = Instant.ofEpochMilli(record.tsUtc)
-        .atOffset(ZoneOffset.ofTotalSeconds(record.tzOffsetMin * 60))
-        .format(TIME_FORMATTER)
+    val timeText = remember(record.id, record.tsUtc, record.tzOffsetMin) {
+        Instant.ofEpochMilli(record.tsUtc)
+            .atOffset(ZoneOffset.ofTotalSeconds(record.tzOffsetMin * 60))
+            .format(TIME_FORMATTER)
+    }
 
-    val metrics = buildList {
-        record.mood?.let { add("M:$it") }
-        record.energy?.let { add("E:$it") }
-        record.stress?.let { add("S:$it") }
-    }.joinToString("  ")
-
-    val tagsText = if (record.tags.isNotEmpty()) {
-        " • ${record.tags.joinToString(", ")}"
-    } else {
-        ""
+    val summaryText = remember(record.id, record.mood, record.energy, record.stress, record.tags) {
+        val metrics = buildList {
+            record.mood?.let { add("M:$it") }
+            record.energy?.let { add("E:$it") }
+            record.stress?.let { add("S:$it") }
+        }.joinToString("  ")
+        val tagsText = if (record.tags.isNotEmpty()) {
+            " • ${record.tags.joinToString(", ")}"
+        } else {
+            ""
+        }
+        "$metrics$tagsText"
     }
 
     Surface(
@@ -870,7 +828,7 @@ private fun CheckInHistoryRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "$metrics$tagsText",
+                text = summaryText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)

@@ -77,9 +77,7 @@ class MoreViewModel @Inject constructor(
             when (stream) {
                 EventStreams.SCREEN -> preferencesRepository.setScreenEnabled(enabled)
                 EventStreams.APP_SESSION -> preferencesRepository.setAppSessionEnabled(enabled)
-                EventStreams.WEB -> preferencesRepository.setWebEnabled(enabled)
                 EventStreams.SLEEP_API -> preferencesRepository.setSleepEnabled(enabled)
-                EventStreams.NOTIF_COUNT -> preferencesRepository.setNotifCountEnabled(enabled)
                 EventStreams.STEPS -> preferencesRepository.setStepsEnabled(enabled)
             }
         }

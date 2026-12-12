@@ -60,7 +60,6 @@ class DayFileWriterTest {
         assertTrue(paths.contains("days/2026-12-09/journal.json"))
         assertTrue(paths.contains("days/2026-12-09/sleep.json"))
         assertTrue(paths.contains("days/2026-12-09/rollup.json"))
-        assertFalse(paths.contains("days/2026-12-09/events_web.jsonl"))
 
         // Verify deterministic timestamp ordering in events_screen.jsonl
         val screenLines = File(tempFolder.root, "days/2026-12-09/events_screen.jsonl")
@@ -95,15 +94,15 @@ class DayFileWriterTest {
     @Test
     fun writeDay_removesStaleFilesWhenStreamBecomesEmpty() {
         val writer = DayFileWriter(rootDir = tempFolder.root, cipher = NoOpCipher())
-        val webEvent = sampleEvent(id = "w1", tsUtc = 1_000L, stream = EventStreams.WEB)
+        val checkinEvent = sampleEvent(id = "c1", tsUtc = 1_000L, stream = EventStreams.CHECKIN)
 
-        writer.writeDay(DaySnapshot(localDate = "2026-12-09", events = listOf(webEvent)))
-        val webFile = File(tempFolder.root, "days/2026-12-09/events_web.jsonl")
-        assertTrue(webFile.exists())
+        writer.writeDay(DaySnapshot(localDate = "2026-12-09", events = listOf(checkinEvent)))
+        val checkinFile = File(tempFolder.root, "days/2026-12-09/events_checkin.jsonl")
+        assertTrue(checkinFile.exists())
 
-        // Regenerate without web events -> stale file is removed.
+        // Regenerate without checkin events -> stale file is removed.
         writer.writeDay(DaySnapshot(localDate = "2026-12-09", events = emptyList()))
-        assertFalse(webFile.exists())
+        assertFalse(checkinFile.exists())
     }
 
     private fun sampleEvent(id: String, tsUtc: Long, stream: String): EventEnvelope = EventEnvelope(

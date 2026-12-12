@@ -11,7 +11,6 @@ import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.model.EventStreams
 import app.lifeos.core.rollups.AppUsageSummary
 import app.lifeos.core.rollups.DailyRollupMetrics
-import app.lifeos.core.rollups.DomainVisitSummary
 import app.lifeos.core.tasks.TaskStatus
 import app.lifeos.security.KeyEnvelopeCrypto
 import app.lifeos.security.StorageCipher
@@ -85,10 +84,6 @@ class ExportImportRoundTripTest {
         assertEquals(fixture.rollupMetrics.unlockCount, restoredRollupMetrics.unlockCount)
         assertEquals(fixture.rollupMetrics.topApps, restoredRollupMetrics.topApps)
         assertEquals(fixture.rollupMetrics.sleepDurationMs, restoredRollupMetrics.sleepDurationMs)
-        assertEquals(fixture.rollupMetrics.webVisitCount, restoredRollupMetrics.webVisitCount)
-        assertEquals(fixture.rollupMetrics.webUnavailableCount, restoredRollupMetrics.webUnavailableCount)
-        assertEquals(fixture.rollupMetrics.topDomains, restoredRollupMetrics.topDomains)
-        assertEquals(fixture.rollupMetrics.notificationCount, restoredRollupMetrics.notificationCount)
         assertEquals(fixture.rollupMetrics.stepCount, restoredRollupMetrics.stepCount)
 
         // Verify formula-like title "=SUM(A1)" and quoted multiline journal text round-tripped verbatim
@@ -319,13 +314,6 @@ class ExportImportRoundTripTest {
             sleepDurationMs = 8 * 3_600_000L,
             sleepConfidence = 0.91f,
             sleepVerified = true,
-            webVisitCount = 4,
-            webUnavailableCount = 1,
-            topDomains = listOf(
-                DomainVisitSummary("kotlinlang.org", 3),
-                DomainVisitSummary("github.com", 1)
-            ),
-            notificationCount = 12,
             stepCount = 4_250
         )
         val rollupEntity = DailyRollupEntity(

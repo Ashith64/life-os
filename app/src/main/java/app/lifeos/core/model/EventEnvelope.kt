@@ -10,11 +10,9 @@ import kotlinx.serialization.json.JsonElement
 object EventStreams {
     const val SCREEN = "screen"
     const val APP_SESSION = "app_session"
-    const val WEB = "web"
     const val BATTERY = "battery"
     const val SLEEP_API = "sleep_api"
     const val HEARTBEAT = "heartbeat"
-    const val NOTIF_COUNT = "notif_count"
     const val STEPS = "steps"
     const val CHECKIN = "checkin"
     const val PLACE = "place"

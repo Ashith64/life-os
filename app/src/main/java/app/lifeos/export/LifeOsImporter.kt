@@ -8,7 +8,6 @@ import app.lifeos.core.db.entity.TaskInstanceEntity
 import app.lifeos.core.model.EventEnvelope
 import app.lifeos.core.rollups.AppUsageSummary
 import app.lifeos.core.rollups.DailyRollupMetrics
-import app.lifeos.core.rollups.DomainVisitSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -772,13 +771,6 @@ class LifeOsImporter(
             json.decodeFromString<List<AppUsageSummary>>(topAppsRaw)
         }
 
-        val topDomainsRaw = row.cell(col, "top_domains_json")
-        val topDomains = if (topDomainsRaw.isNullOrBlank()) {
-            emptyList()
-        } else {
-            json.decodeFromString<List<DomainVisitSummary>>(topDomainsRaw)
-        }
-
         val metrics = DailyRollupMetrics(
             schemaVersion = schemaVersion,
             rollupVersion = rollupVersion,
@@ -802,10 +794,6 @@ class LifeOsImporter(
             sleepDurationMs = row.cell(col, "sleep_duration_ms")?.toLongOrNull(),
             sleepConfidence = row.cell(col, "sleep_confidence")?.toFloatOrNull(),
             sleepVerified = row.cell(col, "sleep_verified")?.toBooleanStrictOrNull(),
-            webVisitCount = row.cell(col, "web_visit_count")?.toIntOrNull() ?: 0,
-            webUnavailableCount = row.cell(col, "web_unavailable_count")?.toIntOrNull() ?: 0,
-            topDomains = topDomains,
-            notificationCount = row.cell(col, "notification_count")?.toIntOrNull() ?: 0,
             stepCount = row.cell(col, "step_count")?.toIntOrNull() ?: 0
         )
 

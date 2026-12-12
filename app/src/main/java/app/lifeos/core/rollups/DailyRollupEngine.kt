@@ -1,10 +1,8 @@
 package app.lifeos.core.rollups
 
-import app.lifeos.collectors.notifications.NotifCountPayload
 import app.lifeos.collectors.steps.StepsPayload
 import app.lifeos.collectors.usage.AppSessionPayload
 import app.lifeos.collectors.usage.UsageEventType
-import app.lifeos.collectors.web.WebVisitPayload
 import app.lifeos.core.checkins.CheckInPayload
 import app.lifeos.core.db.entity.SleepNightEntity
 import app.lifeos.core.db.entity.TaskInstanceEntity
@@ -108,16 +106,11 @@ object DailyRollupEngine {
             }
         }
 
-        // 4. Check-ins, Websites, Notifications, and Steps
+        // 4. Check-ins and Steps
         val moods = mutableListOf<Int>()
         val energies = mutableListOf<Int>()
         val stresses = mutableListOf<Int>()
         var checkInCount = 0
-
-        val domainCounts = mutableMapOf<String, Int>()
-        var webVisitCount = 0
-        var webUnavailableCount = 0
-        var notificationCount = 0
         var stepCount = 0
 
         for (event in events) {
@@ -132,30 +125,6 @@ object DailyRollupEngine {
                     payload.stress?.let { stresses.add(it) }
                 }
 
-                EventStreams.WEB -> {
-                    val payload = runCatching {
-                        json.decodeFromJsonElement<WebVisitPayload>(event.payload)
-                    }.getOrNull() ?: continue
-                    when (payload.status) {
-                        WebVisitPayload.STATUS_OK -> {
-                            val domain = payload.domain?.trim().orEmpty()
-                            if (domain.isNotEmpty()) {
-                                webVisitCount++
-                                domainCounts[domain] = (domainCounts[domain] ?: 0) + 1
-                            }
-                        }
-
-                        WebVisitPayload.STATUS_URL_UNAVAILABLE -> webUnavailableCount++
-                    }
-                }
-
-                EventStreams.NOTIF_COUNT -> {
-                    val payload = runCatching {
-                        json.decodeFromJsonElement<NotifCountPayload>(event.payload)
-                    }.getOrNull() ?: continue
-                    notificationCount += payload.count.coerceAtLeast(0)
-                }
-
                 EventStreams.STEPS -> {
                     val payload = runCatching {
                         json.decodeFromJsonElement<StepsPayload>(event.payload)
@@ -164,13 +133,6 @@ object DailyRollupEngine {
                 }
             }
         }
-
-        val topDomains = domainCounts.entries
-            .map { (domain, count) -> DomainVisitSummary(domain, count) }
-            .sortedWith(
-                compareByDescending<DomainVisitSummary> { it.visitCount }
-                    .thenBy { it.domain }
-            )
 
         // 5. Primary sleep night (nap == false)
         val primarySleep = sleepNights.firstOrNull { !it.nap }
@@ -199,10 +161,6 @@ object DailyRollupEngine {
             sleepDurationMs = sleepDurationMs,
             sleepConfidence = primarySleep?.confidence,
             sleepVerified = primarySleep?.verified,
-            webVisitCount = webVisitCount,
-            webUnavailableCount = webUnavailableCount,
-            topDomains = topDomains,
-            notificationCount = notificationCount,
             stepCount = stepCount
         )
     }

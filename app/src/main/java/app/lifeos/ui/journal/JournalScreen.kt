@@ -75,6 +75,7 @@ import app.lifeos.core.db.entity.AttachmentEntity
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import java.io.File
 import java.util.Locale
 
@@ -674,6 +675,14 @@ private fun AttachmentRowCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if ((isImage || isVideo) && previewFile != null) {
+                val context = LocalContext.current
+                val imageRequest = remember(previewFile.absolutePath) {
+                    ImageRequest.Builder(context)
+                        .data(previewFile)
+                        .size(192)
+                        .crossfade(false)
+                        .build()
+                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -682,7 +691,7 @@ private fun AttachmentRowCard(
                 ) {
                     if (isImage) {
                         AsyncImage(
-                            model = previewFile,
+                            model = imageRequest,
                             contentDescription = fileName,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -694,7 +703,7 @@ private fun AttachmentRowCard(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 AsyncImage(
-                                    model = previewFile,
+                                    model = imageRequest,
                                     contentDescription = fileName,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()

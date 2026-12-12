@@ -49,7 +49,7 @@ object DataDictionaryGenerator {
         appendLine("| `ts_utc` | Long | UTC epoch milliseconds. |")
         appendLine("| `tz_offset_min` | Integer | Minutes offset from UTC. |")
         appendLine("| `local_date` | String | `yyyy-MM-dd` logical day. |")
-        appendLine("| `stream` | String | `screen`, `app_session`, `web`, `battery`, `sleep_api`, `heartbeat`, `notif_count`, `steps`, `checkin`, `place`. |")
+        appendLine("| `stream` | String | `screen`, `app_session`, `battery`, `sleep_api`, `heartbeat`, `steps`, `checkin`, `place`. |")
         appendLine("| `type` | String | Event subtype (e.g., `SCREEN_INTERACTIVE`, `APP_SESSION`, `SLEEP_SEGMENT`, `state_checkin`). |")
         appendLine("| `payload` | JSON | Stream-specific JSON object. |")
         appendLine("| `source` | String | Collector source identifier or `user`. |")
@@ -81,10 +81,6 @@ object DataDictionaryGenerator {
         appendLine("| `sleep_duration_ms` | Long? | Primary sleep duration in milliseconds. |")
         appendLine("| `sleep_confidence` | Float? | Estimation confidence (`0.0..1.0`). |")
         appendLine("| `sleep_verified` | Boolean? | `true` if confirmed or edited by the user. |")
-        appendLine("| `web_visit_count` | Integer | Count of valid browser domain visits (`status=ok`). |")
-        appendLine("| `web_unavailable_count` | Integer | Count of browser visits where URL bar was unavailable (`status=url_unavailable`). |")
-        appendLine("| `top_domains_json` | JSON | Ranked list of `{domain, visit_count}`. |")
-        appendLine("| `notification_count` | Integer | Total notifications counted across apps (counts only, never content). |")
         appendLine("| `step_count` | Integer | Total daily step deltas recorded from the hardware step counter. |")
         appendLine()
 
@@ -138,7 +134,7 @@ object DataDictionaryGenerator {
         appendLine()
 
         appendLine("## 7. `LifeLog/...` & `media/...`")
-        appendLine("- **`LifeLog/days/{yyyy-MM-dd}/`**: Decrypted mirror of the canonical Life OS day files (`events_screen.jsonl`, `events_app_session.jsonl`, `events_web.jsonl`, `events_sleep_api.jsonl`, `events_checkin.jsonl`, `events_misc.jsonl`, `tasks.json`, `journal.json`, `sleep.json`, `rollup.json`). Every JSON/JSONL file carries `schema_version`.")
+        appendLine("- **`LifeLog/days/{yyyy-MM-dd}/`**: Decrypted mirror of the canonical Life OS day files (`events_screen.jsonl`, `events_app_session.jsonl`, `events_sleep_api.jsonl`, `events_checkin.jsonl`, `events_misc.jsonl`, `tasks.json`, `journal.json`, `sleep.json`, `rollup.json`). Every JSON/JSONL file carries `schema_version`.")
         appendLine("- **`media/{yyyy-MM-dd}/...` (or `LifeLog/days/{yyyy-MM-dd}/media/...`)**: Decrypted WebP photos, H.264 MP4 videos, and attached documents exported via `StorageCipher` when `include_media=true`.")
     }
 }

@@ -1,14 +1,11 @@
 package app.lifeos.core.rollups
 
-import app.lifeos.collectors.notifications.NotifCountPayload
-import app.lifeos.collectors.notifications.NotificationCountListenerService
 import app.lifeos.collectors.steps.StepsCollector
 import app.lifeos.collectors.steps.StepsPayload
 import app.lifeos.collectors.usage.AppSessionPayload
 import app.lifeos.collectors.usage.ScreenEventPayload
 import app.lifeos.collectors.usage.UsageCollectorEngine
 import app.lifeos.collectors.usage.UsageEventType
-import app.lifeos.collectors.web.WebVisitPayload
 import app.lifeos.core.checkins.CheckInPayload
 import app.lifeos.core.checkins.CheckInRepository
 import app.lifeos.core.db.entity.TaskInstanceEntity
@@ -108,24 +105,10 @@ class DailyRollupEngineTest {
     }
 
     @Test
-    fun compute_aggregatesWebVisitsNotifCountsAndSteps() {
+    fun compute_aggregatesSteps() {
         val t0 = Instant.parse("2026-12-09T08:00:00Z").toEpochMilli()
 
         val events = listOf(
-            // Web visits: kotlinlang.org (2), github.com (2), example.com (1), 2 unavailable, 1 blank domain ignored
-            webEvent("w1", t0, "kotlinlang.org", WebVisitPayload.STATUS_OK),
-            webEvent("w2", t0 + 10_000L, "github.com", WebVisitPayload.STATUS_OK),
-            webEvent("w3", t0 + 20_000L, "kotlinlang.org", WebVisitPayload.STATUS_OK),
-            webEvent("w4", t0 + 30_000L, "github.com", WebVisitPayload.STATUS_OK),
-            webEvent("w5", t0 + 40_000L, "example.com", WebVisitPayload.STATUS_OK),
-            webEvent("w6", t0 + 50_000L, null, WebVisitPayload.STATUS_URL_UNAVAILABLE),
-            webEvent("w7", t0 + 60_000L, null, WebVisitPayload.STATUS_URL_UNAVAILABLE),
-            webEvent("w8", t0 + 70_000L, "   ", WebVisitPayload.STATUS_OK),
-
-            // Notification counts: 5 + 3 = 8
-            notifCountEvent("n1", t0 + 80_000L, "com.whatsapp", 5),
-            notifCountEvent("n2", t0 + 90_000L, "com.google.android.gm", 3),
-
             // Step deltas: 450 + 1200 = 1650
             stepsEvent("st1", t0 + 100_000L, deltaSteps = 450, sensorTotal = 10_450L),
             stepsEvent("st2", t0 + 200_000L, deltaSteps = 1_200, sensorTotal = 11_650L)
@@ -139,17 +122,6 @@ class DailyRollupEngineTest {
         )
 
         assertEquals(3, rollup.rollupVersion)
-        assertEquals(5, rollup.webVisitCount)
-        assertEquals(2, rollup.webUnavailableCount)
-        assertEquals(
-            listOf(
-                DomainVisitSummary("github.com", 2),
-                DomainVisitSummary("kotlinlang.org", 2),
-                DomainVisitSummary("example.com", 1)
-            ),
-            rollup.topDomains
-        )
-        assertEquals(8, rollup.notificationCount)
         assertEquals(1_650, rollup.stepCount)
     }
 
@@ -187,10 +159,6 @@ class DailyRollupEngineTest {
         assertEquals(true, decoded.sleepVerified)
 
         // New v3 fields default cleanly
-        assertEquals(0, decoded.webVisitCount)
-        assertEquals(0, decoded.webUnavailableCount)
-        assertTrue(decoded.topDomains.isEmpty())
-        assertEquals(0, decoded.notificationCount)
         assertEquals(0, decoded.stepCount)
     }
 
@@ -216,10 +184,6 @@ class DailyRollupEngineTest {
         assertNull(rollup.avgMood)
         assertNull(rollup.avgEnergy)
         assertNull(rollup.avgStress)
-        assertEquals(0, rollup.webVisitCount)
-        assertEquals(0, rollup.webUnavailableCount)
-        assertTrue(rollup.topDomains.isEmpty())
-        assertEquals(0, rollup.notificationCount)
         assertEquals(0, rollup.stepCount)
     }
 
@@ -280,54 +244,6 @@ class DailyRollupEngineTest {
             CheckInPayload(mood = mood, energy = energy, stress = stress)
         ),
         source = CheckInRepository.SOURCE_USER,
-        schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
-        appVersion = "0.1.0-alpha01"
-    )
-
-    private fun webEvent(
-        id: String,
-        tsUtc: Long,
-        domain: String?,
-        status: String
-    ): EventEnvelope = EventEnvelope(
-        id = id,
-        tsUtc = tsUtc,
-        tzOffsetMin = 330,
-        localDate = localDate,
-        stream = EventStreams.WEB,
-        type = "WEB_VISIT",
-        payload = json.encodeToJsonElement(
-            WebVisitPayload(
-                browserPackage = "com.android.chrome",
-                domain = domain,
-                status = status
-            )
-        ),
-        source = "accessibility_url_reader",
-        schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
-        appVersion = "0.1.0-alpha01"
-    )
-
-    private fun notifCountEvent(
-        id: String,
-        tsUtc: Long,
-        packageName: String,
-        count: Int
-    ): EventEnvelope = EventEnvelope(
-        id = id,
-        tsUtc = tsUtc,
-        tzOffsetMin = 330,
-        localDate = localDate,
-        stream = EventStreams.NOTIF_COUNT,
-        type = NotificationCountListenerService.TYPE_NOTIF_COUNT,
-        payload = json.encodeToJsonElement(
-            NotifCountPayload(
-                packageName = packageName,
-                count = count,
-                windowMs = 60_000L
-            )
-        ),
-        source = NotificationCountListenerService.SOURCE_NOTIFICATION_LISTENER,
         schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
         appVersion = "0.1.0-alpha01"
     )

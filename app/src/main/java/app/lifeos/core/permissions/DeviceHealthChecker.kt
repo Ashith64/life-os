@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,7 +14,6 @@ import android.net.Uri
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.lifeos.core.files.DayMirrorRegenerator
 import app.lifeos.core.model.EventEnvelope
@@ -28,7 +26,6 @@ data class DeviceHealthStatus(
     val isIgnoringBatteryOptimizations: Boolean = false,
     val hasActivityRecognition: Boolean = false,
     val hasPostNotifications: Boolean = false,
-    val isNotificationListenerEnabled: Boolean = false,
     val hasStepCounterSensor: Boolean = false,
     val isEncryptionEnabled: Boolean = false
 )
@@ -42,7 +39,6 @@ object DeviceHealthChecker {
             isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations(appContext),
             hasActivityRecognition = hasActivityRecognition(appContext),
             hasPostNotifications = hasPostNotifications(appContext),
-            isNotificationListenerEnabled = isNotificationListenerEnabled(appContext),
             hasStepCounterSensor = hasStepCounterSensor(appContext),
             isEncryptionEnabled = isEncryptionEnabled(appContext)
         )
@@ -95,12 +91,6 @@ object DeviceHealthChecker {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun isNotificationListenerEnabled(context: Context): Boolean {
-        return NotificationManagerCompat
-            .getEnabledListenerPackages(context)
-            .contains(context.packageName)
-    }
-
     fun hasStepCounterSensor(context: Context): Boolean {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
             ?: return false
@@ -142,14 +132,6 @@ object DeviceHealthChecker {
         val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         val appDetailsFallback = buildAppDetailsIntent(context)
         launchSafely(context, primary, fallback, appDetailsFallback)
-    }
-
-    fun openNotificationListenerSettings(context: Context) {
-        launchSafely(
-            context,
-            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
-            buildAppDetailsIntent(context)
-        )
     }
 
     fun openAppDetailsSettings(context: Context) {

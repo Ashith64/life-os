@@ -10,9 +10,7 @@ data class TodayGlanceMetrics(
     val tasksTotalCount: Int = 0,
     val moodEnergySummary: String = "—",
     val checkInCount: Int = 0,
-    val stepCount: Int = 0,
-    val notificationCount: Int = 0,
-    val webVisitCount: Int = 0
+    val stepCount: Int = 0
 )
 
 data class TrendMetricSummary(

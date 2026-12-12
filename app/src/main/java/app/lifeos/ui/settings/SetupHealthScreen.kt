@@ -284,19 +284,6 @@ fun SetupHealthScreen(
             onClick = onOpenEncryption
         ),
         HealthCheckItem(
-            id = "notification_listener",
-            title = "Notification Counter",
-            description = if (healthStatus.isNotificationListenerEnabled) {
-                "Counting posted notifications per app (counts only — never reads notification content)."
-            } else {
-                "Optional: grant Notification Access to record daily notification counts only."
-            },
-            statusLabel = if (healthStatus.isNotificationListenerEnabled) "GRANTED" else "ACTION NEEDED",
-            isReady = healthStatus.isNotificationListenerEnabled,
-            isStub = false,
-            onClick = { DeviceHealthChecker.openNotificationListenerSettings(context) }
-        ),
-        HealthCheckItem(
             id = "health_connect",
             title = "Health Connect (Steps & Sleep)",
             description = when {

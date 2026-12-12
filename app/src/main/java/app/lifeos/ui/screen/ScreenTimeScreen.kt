@@ -1,8 +1,6 @@
 package app.lifeos.ui.screen
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,11 +31,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +51,20 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.lifeos.ui.theme.LifeOsDimens
 import app.lifeos.ui.theme.LifeOsGroupedShapes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private object AppIconMemoryCache {
+    private val cache = LruCache<String, ImageBitmap>(120)
+
+    fun get(packageName: String): ImageBitmap? = synchronized(cache) {
+        cache.get(packageName)
+    }
+
+    fun put(packageName: String, bitmap: ImageBitmap) = synchronized(cache) {
+        cache.put(packageName, bitmap)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -235,7 +251,7 @@ fun ScreenTimeScreen(
             }
 
             if (uiState.topApps.isEmpty()) {
-                item(key = "empty_apps") {
+                item(key = "empty_apps", contentType = "empty") {
                     Surface(
                         shape = LifeOsGroupedShapes.SingleItem,
                         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -252,7 +268,8 @@ fun ScreenTimeScreen(
             } else {
                 itemsIndexed(
                     items = uiState.topApps,
-                    key = { _, app -> "app_${app.packageName}" }
+                    key = { _, app -> "app_${app.packageName}" },
+                    contentType = { _, _ -> "app_row" }
                 ) { index, app ->
                     AppUsageRowCard(
                         item = app,
@@ -270,18 +287,25 @@ private fun AppUsageRowCard(
     shape: Shape
 ) {
     val context = LocalContext.current
-    val iconBitmap = remember(item.packageName) {
-        runCatching {
-            context.packageManager.getApplicationIcon(item.packageName)
-                .toBitmap(width = 96, height = 96)
-                .asImageBitmap()
-        }.getOrNull()
+    var iconBitmap by remember(item.packageName) {
+        mutableStateOf(AppIconMemoryCache.get(item.packageName))
     }
-    val animatedShare by animateFloatAsState(
-        targetValue = item.shareFraction,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "appShare"
-    )
+    LaunchedEffect(item.packageName) {
+        if (iconBitmap == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.packageManager
+                        .getApplicationIcon(item.packageName)
+                        .toBitmap(width = 96, height = 96)
+                        .asImageBitmap()
+                }.getOrNull()
+            }
+            if (loaded != null) {
+                AppIconMemoryCache.put(item.packageName, loaded)
+                iconBitmap = loaded
+            }
+        }
+    }
 
     Surface(
         shape = shape,
@@ -296,9 +320,10 @@ private fun AppUsageRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (iconBitmap != null) {
+            val loadedIcon = iconBitmap
+            if (loadedIcon != null) {
                 Image(
-                    bitmap = iconBitmap,
+                    bitmap = loadedIcon,
                     contentDescription = item.displayLabel,
                     modifier = Modifier
                         .size(40.dp)
@@ -351,7 +376,7 @@ private fun AppUsageRowCard(
                 }
 
                 LinearProgressIndicator(
-                    progress = { animatedShare },
+                    progress = { item.shareFraction },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(5.dp)
