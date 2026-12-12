@@ -2,6 +2,7 @@ package app.lifeos.core.prefs
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UserPreferencesTest {
@@ -13,7 +14,9 @@ class UserPreferencesTest {
         assertEquals(0, prefs.dayCutoffHour)
         assertEquals("00:00", prefs.formattedCutoffHour)
         assertEquals(ThemeMode.SYSTEM, prefs.themeMode)
-        assertFalse(prefs.amoledDark)
+        assertTrue(prefs.amoledDark)
+        assertFalse(prefs.appLockEnabled)
+        assertFalse(prefs.onboardingCompleted)
     }
 
     @Test

@@ -17,8 +17,6 @@ import app.lifeos.core.prefs.UserPreferencesRepository
 import app.lifeos.core.rollups.DailyRollupRepository
 import app.lifeos.core.sleep.SleepRepository
 import app.lifeos.core.time.DayCutoff
-import app.lifeos.features.sleep.SleepNotificationHelper
-import app.lifeos.features.sleep.SleepPromptGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -70,8 +68,7 @@ class UsageCollectorCoordinator @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val dailyRollupRepository: DailyRollupRepository,
     private val dayMirrorRegenerator: DayMirrorRegenerator,
-    private val sleepRepository: SleepRepository,
-    private val sleepNotificationHelper: SleepNotificationHelper
+    private val sleepRepository: SleepRepository
 ) {
     private val mutex = Mutex()
     private val json: Json = EventEnvelope.DefaultJson
@@ -145,40 +142,44 @@ class UsageCollectorCoordinator @Inject constructor(
                 var nextStepBaseline: Long? = null
                 var stepsEvent: EventEnvelope? = null
                 if (prefs.stepsEnabled) {
-                    val midnightTodayMs = ZonedDateTime.now()
-                        .toLocalDate()
-                        .atStartOfDay(ZoneId.systemDefault())
-                        .toInstant()
-                        .toEpochMilli()
-                    val hcSteps = healthConnectReader.readStepsTotal(midnightTodayMs, runTs)
-                    if (hcSteps != null && hcSteps > 0L) {
-                        val recordedToday = eventDao.getByDate(runLocalDate)
-                            .asSequence()
-                            .filter { it.stream == EventStreams.STEPS }
-                            .sumOf { entity ->
-                                runCatching {
-                                    json.decodeFromString<StepsPayload>(entity.payload).deltaSteps
-                                }.getOrDefault(0)
+                    val hasHcPermissions = healthConnectReader.hasAllPermissions()
+                    if (hasHcPermissions) {
+                        val midnightTodayMs = ZonedDateTime.now()
+                            .toLocalDate()
+                            .atStartOfDay(ZoneId.systemDefault())
+                            .toInstant()
+                            .toEpochMilli()
+                        val hcSteps = healthConnectReader.readStepsTotal(midnightTodayMs, runTs)
+                        if (hcSteps != null && hcSteps > 0L) {
+                            val recordedHcMax = eventDao.getByDate(runLocalDate)
+                                .asSequence()
+                                .filter { it.stream == EventStreams.STEPS && it.source == SOURCE_HEALTH_CONNECT }
+                                .mapNotNull { entity ->
+                                    runCatching {
+                                        json.decodeFromString<StepsPayload>(entity.payload).sensorTotal
+                                    }.getOrNull()
+                                }
+                                .maxOrNull() ?: 0L
+                            val delta = (hcSteps - recordedHcMax).coerceAtLeast(0L).toInt()
+                            if (delta > 0) {
+                                stepsEvent = EventEnvelope(
+                                    id = UUID.randomUUID().toString(),
+                                    tsUtc = runTs,
+                                    tzOffsetMin = runTzOffsetMin,
+                                    localDate = runLocalDate,
+                                    stream = EventStreams.STEPS,
+                                    type = StepsCollector.TYPE_STEPS_DELTA,
+                                    payload = json.encodeToJsonElement(
+                                        StepsPayload(
+                                            deltaSteps = delta,
+                                            sensorTotal = hcSteps
+                                        )
+                                    ),
+                                    source = SOURCE_HEALTH_CONNECT,
+                                    schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
+                                    appVersion = BuildConfig.VERSION_NAME
+                                )
                             }
-                        val delta = (hcSteps.toInt() - recordedToday).coerceAtLeast(0)
-                        if (delta > 0) {
-                            stepsEvent = EventEnvelope(
-                                id = UUID.randomUUID().toString(),
-                                tsUtc = runTs,
-                                tzOffsetMin = runTzOffsetMin,
-                                localDate = runLocalDate,
-                                stream = EventStreams.STEPS,
-                                type = StepsCollector.TYPE_STEPS_DELTA,
-                                payload = json.encodeToJsonElement(
-                                    StepsPayload(
-                                        deltaSteps = delta,
-                                        sensorTotal = hcSteps
-                                    )
-                                ),
-                                source = "health_connect",
-                                schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
-                                appVersion = BuildConfig.VERSION_NAME
-                            )
                         }
                     } else if (stepsCollector.hasRequiredPermission()) {
                         val currentStepCounter = stepsCollector.readCurrentCounter()
@@ -277,11 +278,6 @@ class UsageCollectorCoordinator @Inject constructor(
                     dayMirrorRegenerator.regenerateDay(date)
                 }
 
-                // Doze-resilient idempotent fallback for the morning sleep prompt.
-                if (prefs.sleepEnabled) {
-                    maybeRunMorningSleepFallback(prefs)
-                }
-
                 UsageCollectionRunResult(
                     succeeded = true,
                     usageEventsStored = gatedScreenEvents.size,
@@ -305,45 +301,9 @@ class UsageCollectorCoordinator @Inject constructor(
         }
     }
 
-    private suspend fun maybeRunMorningSleepFallback(prefs: UserPreferences) {
-        val now = ZonedDateTime.now()
-        val todayCalendarDate = now.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val nowMinutes = SleepPromptGate.minutesOfDay(now.hour, now.minute)
-
-        val eligibleByTime = SleepPromptGate.shouldSendMorningPrompt(
-            nowMinutesOfDay = nowMinutes,
-            targetMinutesOfDay = prefs.sleepMorningMinutesOfDay,
-            todayDate = todayCalendarDate,
-            lastNotifiedDate = prefs.lastSleepNotifiedDate,
-            primaryNightVerified = false
-        )
-        if (!eligibleByTime) return
-
-        val primaryNight = sleepRepository.computeAndSaveNight(
-            nightDate = todayCalendarDate,
-            onlyIfUnverifiedAuto = true
-        ) ?: return
-
-        val shouldPost = SleepPromptGate.shouldSendMorningPrompt(
-            nowMinutesOfDay = nowMinutes,
-            targetMinutesOfDay = prefs.sleepMorningMinutesOfDay,
-            todayDate = todayCalendarDate,
-            lastNotifiedDate = prefs.lastSleepNotifiedDate,
-            primaryNightVerified = primaryNight.verified
-        )
-        if (shouldPost) {
-            val posted = sleepNotificationHelper.showSleepPrompt(
-                night = primaryNight,
-                isReminder = false
-            )
-            if (posted) {
-                preferencesRepository.setLastSleepNotifiedDate(todayCalendarDate)
-            }
-        }
-    }
-
     companion object {
         const val TYPE_HEARTBEAT = "HEARTBEAT"
+        const val SOURCE_HEALTH_CONNECT = "health_connect"
         private const val WATERMARK_OVERLAP_MS = 60_000L
         private const val PRE_MIDNIGHT_LOOKBACK_MS = 30L * 60L * 1_000L
     }

@@ -5,7 +5,6 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import app.lifeos.collectors.sleep.SleepApiRegistrar
 import app.lifeos.collectors.usage.UsageWorkScheduler
-import app.lifeos.features.sleep.SleepWorkScheduler
 import app.lifeos.sync.DriveSyncScheduler
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -23,9 +22,6 @@ class LifeOsApp : Application(), Configuration.Provider {
     lateinit var sleepApiRegistrar: SleepApiRegistrar
 
     @Inject
-    lateinit var sleepWorkScheduler: SleepWorkScheduler
-
-    @Inject
     lateinit var driveSyncScheduler: DriveSyncScheduler
 
     override val workManagerConfiguration: Configuration
@@ -38,7 +34,6 @@ class LifeOsApp : Application(), Configuration.Provider {
         usageWorkScheduler.schedulePeriodicUsageCollector()
         usageWorkScheduler.scheduleNightlyRollupWorker()
         sleepApiRegistrar.ensureRegistered()
-        sleepWorkScheduler.ensureScheduled()
         driveSyncScheduler.ensureScheduledIfConnected()
     }
 }

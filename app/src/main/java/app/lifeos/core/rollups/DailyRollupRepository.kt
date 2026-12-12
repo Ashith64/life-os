@@ -11,6 +11,7 @@ import app.lifeos.core.model.toEnvelope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -63,22 +64,22 @@ class DailyRollupRepository @Inject constructor(
     }
 
     fun observeRollup(localDate: String): Flow<DailyRollupMetrics?> =
-        dailyRollupDao.observeRollup(localDate).map { entity ->
-            entity?.let { decodeMetrics(it) }
-        }
+        dailyRollupDao.observeRollup(localDate)
+            .map { entity -> entity?.let { decodeMetrics(it) } }
+            .flowOn(ioDispatcher)
 
     fun observeRollupsInRange(
         startDate: String,
         endDate: String
     ): Flow<List<DailyRollupMetrics>> =
-        dailyRollupDao.observeRollupsInRange(startDate, endDate).map { entities ->
-            entities.mapNotNull { decodeMetrics(it) }
-        }
+        dailyRollupDao.observeRollupsInRange(startDate, endDate)
+            .map { entities -> entities.mapNotNull { decodeMetrics(it) } }
+            .flowOn(ioDispatcher)
 
     fun observeLatestRollup(): Flow<DailyRollupMetrics?> =
-        dailyRollupDao.observeLatestRollup().map { entity ->
-            entity?.let { decodeMetrics(it) }
-        }
+        dailyRollupDao.observeLatestRollup()
+            .map { entity -> entity?.let { decodeMetrics(it) } }
+            .flowOn(ioDispatcher)
 
     private fun decodeMetrics(entity: DailyRollupEntity): DailyRollupMetrics? =
         runCatching {

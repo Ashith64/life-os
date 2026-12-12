@@ -43,12 +43,9 @@ private data class DiagnosticRow(
 @Composable
 fun DiagnosticsScreen(
     uiState: DiagnosticsUiState,
-    onOpenUsageDebug: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var schemaTapCount by remember { mutableIntStateOf(0) }
-
     val systemRows = listOf(
         DiagnosticRow("app_version", "App Version", uiState.appVersion),
         DiagnosticRow("schema_version", "Room Schema Version", "v${uiState.schemaVersion}"),
@@ -109,21 +106,10 @@ fun DiagnosticsScreen(
                 SectionHeader("BUILD & SCHEMA")
             }
             itemsIndexed(systemRows, key = { _, r -> r.id }) { index, row ->
-                val onRowClick = if (row.id == "schema_version") {
-                    {
-                        schemaTapCount += 1
-                        if (schemaTapCount >= 5) {
-                            schemaTapCount = 0
-                            onOpenUsageDebug()
-                        }
-                    }
-                } else {
-                    null
-                }
                 DiagnosticRowCard(
                     row = row,
                     shape = groupedShapeFor(index, systemRows.size),
-                    onClick = onRowClick
+                    onClick = null
                 )
             }
 

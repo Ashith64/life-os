@@ -56,13 +56,13 @@ class DriveSyncScheduler @Inject constructor(
     }
 
     /**
-     * Enqueues unique periodic Drive backup on unmetered Wi-Fi while charging,
+     * Enqueues unique periodic Drive backup on unmetered Wi-Fi when battery is not low,
      * with exponential backoff on transient failures.
      */
     fun schedulePeriodicSync() {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.UNMETERED)
-            .setRequiresCharging(true)
+            .setRequiresBatteryNotLow(true)
             .build()
 
         val request = PeriodicWorkRequestBuilder<DriveSyncWorker>(
@@ -80,7 +80,7 @@ class DriveSyncScheduler @Inject constructor(
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
     }

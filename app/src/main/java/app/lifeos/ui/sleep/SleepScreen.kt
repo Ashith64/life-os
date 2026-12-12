@@ -1,417 +1,448 @@
 package app.lifeos.ui.sleep
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.lifeos.ui.screen.WeeklyBarChart
-import app.lifeos.ui.theme.LifeOsDimens
-import app.lifeos.ui.theme.LifeOsGroupedShapes
+import app.lifeos.ui.components.ObsidianSplineChart
+import app.lifeos.ui.components.SleepArcGauge
+import app.lifeos.ui.theme.LifeOsColors
+import app.lifeos.ui.theme.pressScaleClickable
 
-private const val SLEEP_DISCLAIMER_TEXT =
-    "Sleep stages (REM/Deep) are not measured. Times are passive estimates calibrated from your confirmed nights."
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SleepScreen(
     uiState: SleepUiState,
     onSelectDate: (String) -> Unit,
     onRefreshToday: () -> Unit,
-    onConfirmNight: (Long) -> Unit,
+    onConfirmNight: (SleepNightDisplayItem) -> Unit,
     onOpenEditor: (SleepNightDisplayItem) -> Unit,
     onOpenEditorForDate: (String) -> Unit,
     onDismissEditor: () -> Unit,
-    onSaveEdit: (nightDate: String, bedTs: Long, wakeTs: Long) -> Unit,
+    onSaveEdit: (String, Long, Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeNight = uiState.primaryNight
+    val targetSleepMs = 8L * 60L * 60L * 1_000L
+    val arcProgress = remember(activeNight?.durationMs) {
+        ((activeNight?.durationMs ?: 0L).toFloat() / targetSleepMs.toFloat()).coerceIn(0f, 1f)
+    }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Column {
-                    Text(
-                        text = "Sleep",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                    if (uiState.selectedDate.isNotEmpty()) {
-                        Text(
-                            text = uiState.selectedDate,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = onRefreshToday,
-                    enabled = !uiState.isRecomputing
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Recompute sleep estimate"
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
-        )
-
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LifeOsColors.Canvas)
+    ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = LifeOsDimens.ScreenHorizontalPadding,
-                end = LifeOsDimens.ScreenHorizontalPadding,
-                top = 4.dp,
-                bottom = 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Passive estimation disclaimer banner
-            item(key = "sleep_disclaimer") {
-                Surface(
-                    shape = LifeOsGroupedShapes.SingleItem,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = SLEEP_DISCLAIMER_TEXT,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            // 2. 2-column Mindful glance grid
-            item(key = "glance_row") {
+            // 1. Header
+            item(key = "sleep_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = LifeOsGroupedShapes.GridTopLeft,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = activeNight?.durationLabel ?: "—",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = activeNight?.let { "${it.bedLabel} – ${it.wakeLabel}" } ?: "No sleep logged",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Sleep & Recovery",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LifeOsColors.TextPrimary
+                        )
+                        Text(
+                            text = uiState.selectedDate.ifEmpty { uiState.todayDate },
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = LifeOsColors.TextSecondary
+                        )
                     }
 
-                    Surface(
-                        shape = LifeOsGroupedShapes.GridTopRight,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.weight(1f)
+                    IconButton(
+                        onClick = onRefreshToday,
+                        enabled = !uiState.isRecomputing
                     ) {
-                        Column(
-                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = activeNight?.confidenceLabel ?: "—",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
+                        if (uiState.isRecomputing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = LifeOsColors.Indigo
                             )
-                            Text(
-                                text = when {
-                                    activeNight == null -> "Unrecorded"
-                                    activeNight.verified -> "Verified (${activeNight.source})"
-                                    else -> "Estimate • ${activeNight.awakenings} wake(s)"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Recompute sleep",
+                                tint = LifeOsColors.TextSecondary
                             )
                         }
                     }
                 }
             }
 
-            // 3. Selected night detail & Confirm / Edit actions
-            item(key = "hdr_selected_night") {
-                SectionHeader("NIGHT DETAILS (${uiState.selectedDate.ifEmpty { "—" }})")
-            }
-
-            item(key = "selected_night_card") {
+            // 2. Hero Arc Card
+            item(key = "sleep_hero", contentType = "hero") {
                 Surface(
-                    shape = LifeOsGroupedShapes.SingleItem,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(24.dp),
+                    color = LifeOsColors.SurfaceCard,
+                    border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (activeNight != null) {
-                        Column(
-                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = "${activeNight.bedLabel}  →  ${activeNight.wakeLabel}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${activeNight.durationLabel} • ${activeNight.awakenings} awakenings",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                Surface(
-                                    shape = LifeOsGroupedShapes.VerticalMiddle,
-                                    color = if (activeNight.verified) {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    }
-                                ) {
-                                    Text(
-                                        text = if (activeNight.verified) "VERIFIED" else "ESTIMATE",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (activeNight.verified) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.NightsStay,
+                                    contentDescription = null,
+                                    tint = LifeOsColors.Indigo,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "NIGHT SUMMARY",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LifeOsColors.TextSecondary
+                                )
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (!activeNight.verified) {
-                                    Button(
-                                        onClick = { onConfirmNight(activeNight.id) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            modifier = Modifier.padding(end = 6.dp)
-                                        )
-                                        Text("Confirm")
-                                    }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (activeNight?.verified == true) {
+                                    LifeOsColors.Emerald.copy(alpha = 0.14f)
+                                } else {
+                                    LifeOsColors.Indigo.copy(alpha = 0.14f)
                                 }
+                            ) {
+                                Text(
+                                    text = when {
+                                        activeNight == null -> "No log"
+                                        activeNight.verified -> "Confirmed"
+                                        else -> "Passive est."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (activeNight?.verified == true) {
+                                        LifeOsColors.Emerald
+                                    } else {
+                                        LifeOsColors.Violet
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
 
-                                OutlinedButton(
-                                    onClick = { onOpenEditor(activeNight) },
+                        SleepArcGauge(
+                            progress = arcProgress,
+                            size = 152.dp,
+                            strokeWidth = 12.dp,
+                            startColor = LifeOsColors.Indigo,
+                            endColor = LifeOsColors.Violet
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = activeNight?.durationLabel ?: "—",
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = LifeOsColors.TextPrimary
+                                )
+                                Text(
+                                    text = activeNight?.let { "${it.bedLabel} – ${it.wakeLabel}" }
+                                        ?: "No night detected",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.TextSecondary
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (activeNight != null && !activeNight.verified) {
+                                Button(
+                                    onClick = { onConfirmNight(activeNight) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = LifeOsColors.Indigo,
+                                        contentColor = Color.White
+                                    ),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Edit,
+                                        imageVector = Icons.Rounded.Check,
                                         contentDescription = null,
-                                        modifier = Modifier.padding(end = 6.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Text("Edit")
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Confirm")
                                 }
                             }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "No primary sleep estimate recorded for ${uiState.selectedDate.ifEmpty { "this night" }}.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (uiState.selectedDate.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { onOpenEditorForDate(uiState.selectedDate) },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = null,
-                                        modifier = Modifier.padding(end = 6.dp)
-                                    )
-                                    Text("Log / Edit Sleep")
-                                }
+                            OutlinedButton(
+                                onClick = {
+                                    if (activeNight != null) {
+                                        onOpenEditor(activeNight)
+                                    } else {
+                                        val dateToEdit = uiState.selectedDate.ifEmpty { uiState.todayDate }
+                                        if (dateToEdit.isNotEmpty()) {
+                                            onOpenEditorForDate(dateToEdit)
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    tint = LifeOsColors.TextPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (activeNight != null) "Edit window" else "Log night",
+                                    color = LifeOsColors.TextPrimary
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // 4. 7-Day Weekly Bar Chart
-            item(key = "hdr_weekly_sleep") {
-                SectionHeader("LAST 7 NIGHTS")
-            }
-
-            item(key = "weekly_sleep_chart") {
-                Surface(
-                    shape = LifeOsGroupedShapes.SingleItem,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    WeeklyBarChart(
-                        days = uiState.weeklyBars,
-                        selectedDate = uiState.selectedDate,
-                        onSelectDate = onSelectDate,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                }
-            }
-
-            // 5. Nap candidates for selected date
-            if (uiState.naps.isNotEmpty()) {
-                item(key = "hdr_naps") {
-                    SectionHeader("NAP CANDIDATES (${uiState.naps.size})")
-                }
-                itemsIndexed(
-                    items = uiState.naps,
-                    key = { _, nap -> "nap_${nap.id}" }
-                ) { index, nap ->
+            // 3. 7-Day Sleep Spline Chart
+            if (uiState.weeklyBars.isNotEmpty()) {
+                item(key = "sleep_spline_card", contentType = "chart") {
                     Surface(
-                        shape = groupedShapeFor(index, uiState.naps.size),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(22.dp),
+                        color = LifeOsColors.SurfaceCard,
+                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                horizontal = LifeOsDimens.ListTileHorizontalPadding,
-                                vertical = LifeOsDimens.ListTileVerticalPadding
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = "${nap.bedLabel} – ${nap.wakeLabel}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = "7-DAY SLEEP TREND",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LifeOsColors.TextSecondary
                                 )
                                 Text(
-                                    text = "Nap candidate • ${nap.confidenceLabel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = activeNight?.durationLabel ?: "0m",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.Violet
+                                )
+                            }
+                            ObsidianSplineChart(
+                                days = uiState.weeklyBars,
+                                selectedDate = uiState.selectedDate,
+                                lineStartColor = LifeOsColors.Indigo,
+                                lineEndColor = LifeOsColors.Violet,
+                                targetDurationMs = targetSleepMs,
+                                targetLabel = "8h goal",
+                                onSelectDate = onSelectDate,
+                                chartHeight = 152.dp
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Daytime Naps
+            if (uiState.naps.isNotEmpty()) {
+                item(key = "hdr_naps", contentType = "header") {
+                    Text(
+                        text = "DAYTIME NAPS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LifeOsColors.TextSecondary,
+                        modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                    )
+                }
+                items(
+                    items = uiState.naps,
+                    key = { "nap_${it.id}" },
+                    contentType = { "nap_row" }
+                ) { nap ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = LifeOsColors.SurfaceCard,
+                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressScaleClickable { onOpenEditor(nap) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "${nap.bedLabel} – ${nap.wakeLabel}",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.TextPrimary
+                                )
+                                Text(
+                                    text = "Nap • ${nap.confidenceLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = LifeOsColors.TextSecondary
                                 )
                             }
                             Text(
                                 text = nap.durationLabel,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                color = LifeOsColors.Violet
                             )
                         }
                     }
                 }
             }
 
-            // 6. Recent nights list
+            // 5. Recent Nights
             if (uiState.recentNights.isNotEmpty()) {
-                item(key = "hdr_recent_nights") {
-                    SectionHeader("RECENT NIGHTS")
+                item(key = "hdr_recent", contentType = "header") {
+                    Text(
+                        text = "RECENT NIGHTS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LifeOsColors.TextSecondary,
+                        modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                    )
                 }
-                itemsIndexed(
+                items(
                     items = uiState.recentNights,
-                    key = { _, night -> "night_${night.nightDate}_${night.id}" }
-                ) { index, night ->
+                    key = { "night_${it.nightDate}_${it.id}" },
+                    contentType = { "night_row" }
+                ) { night ->
                     Surface(
-                        shape = groupedShapeFor(index, uiState.recentNights.size),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        color = LifeOsColors.SurfaceCard,
+                        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenEditor(night) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(
-                                horizontal = LifeOsDimens.ListTileHorizontalPadding,
-                                vertical = LifeOsDimens.ListTileVerticalPadding
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = "${night.nightDate} • ${night.durationLabel}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.TextPrimary
                                 )
                                 Text(
                                     text = "${night.bedLabel} – ${night.wakeLabel} • ${night.confidenceLabel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = LifeOsColors.TextSecondary
                                 )
                             }
-                            Text(
-                                text = if (night.verified) "Verified" else "Estimate",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (night.verified) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (night.verified) {
+                                            LifeOsColors.Emerald.copy(alpha = 0.14f)
+                                        } else {
+                                            LifeOsColors.TrackSurface
+                                        }
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (night.verified) "Verified" else "Est.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (night.verified) {
+                                        LifeOsColors.Emerald
+                                    } else {
+                                        LifeOsColors.TextSecondary
+                                    }
+                                )
+                            }
                         }
                     }
                 }
+            }
+
+            item(key = "sleep_bottom_space") {
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -425,21 +456,4 @@ fun SleepScreen(
             onSave = onSaveEdit
         )
     }
-}
-
-@Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp)
-    )
-}
-
-private fun groupedShapeFor(index: Int, total: Int): Shape = when {
-    total <= 1 -> LifeOsGroupedShapes.SingleItem
-    index == 0 -> LifeOsGroupedShapes.VerticalTop
-    index == total - 1 -> LifeOsGroupedShapes.VerticalBottom
-    else -> LifeOsGroupedShapes.VerticalMiddle
 }

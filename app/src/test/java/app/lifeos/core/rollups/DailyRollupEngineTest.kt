@@ -126,6 +126,23 @@ class DailyRollupEngineTest {
     }
 
     @Test
+    fun compute_prefersHealthConnectStepTotalOverPeriodicWorkerFallback() {
+        val t0 = Instant.parse("2026-12-09T06:00:00Z").toEpochMilli()
+        val rollup = DailyRollupEngine.compute(
+            localDate = localDate,
+            events = listOf(
+                stepsEvent("hc1", t0, deltaSteps = 2_400, sensorTotal = 2_400L, source = "health_connect"),
+                stepsEvent("hc2", t0 + 3_600_000L, deltaSteps = 1_560, sensorTotal = 3_960L, source = "health_connect"),
+                stepsEvent("pw1", t0 + 4_200_000L, deltaSteps = 5_145, sensorTotal = 24_177L, source = "periodic_worker")
+            ),
+            tasks = emptyList(),
+            computedAtUtc = computedAt
+        )
+
+        assertEquals(3_960, rollup.stepCount)
+    }
+
+    @Test
     fun decodeV2RollupJson_defaultsPhase7FieldsCleanly() {
         val legacyV2Json = """
             {
@@ -252,7 +269,8 @@ class DailyRollupEngineTest {
         id: String,
         tsUtc: Long,
         deltaSteps: Int,
-        sensorTotal: Long
+        sensorTotal: Long,
+        source: String = "periodic_worker"
     ): EventEnvelope = EventEnvelope(
         id = id,
         tsUtc = tsUtc,
@@ -266,7 +284,7 @@ class DailyRollupEngineTest {
                 sensorTotal = sensorTotal
             )
         ),
-        source = "periodic_worker",
+        source = source,
         schemaVersion = EventEnvelope.CURRENT_SCHEMA_VERSION,
         appVersion = "0.1.0-alpha01"
     )

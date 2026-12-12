@@ -2,84 +2,145 @@ package app.lifeos.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Seed color: #3F51B5 (Material Indigo 500) per docs/UI_REFERENCE.md
+// Legacy seed retained for compatibility
 val IndigoSeed = Color(0xFF3F51B5)
 
-// Light tonal palette generated from #3F51B5
-val LightPrimary = Color(0xFF4355B9)
+// Obsidian Pulse base tokens (Stitch Design System)
+val OledBlack = Color(0xFF000000)
+val OledSurface = Color(0xFF0D0D12)
+val OledSurfaceElevated = Color(0xFF14141C)
+val OledSurfacePressed = Color(0xFF1C1C26)
+val OledTrack = Color(0xFF181822)
+val OledBorder = Color(0xFF20202A)
+val OledDivider = Color(0xFF1A1A24)
+val OledOutline = Color(0xFF343444)
+val OledTextPrimary = Color(0xFFF4F4F7)
+val OledTextMuted = Color(0xFF8E92A4)
+
+// Obsidian Pulse semantic accents
+val AccentBrand = Color(0xFF6366F1)
+val AccentBrandEnd = Color(0xFF8B5CF6)
+val AccentBrandOnPrimary = Color(0xFFFFFFFF)
+val AccentBrandContainer = Color(0xFF17182E)
+val AccentBrandOnContainer = Color(0xFFD6D8FF)
+
+val AccentSleep = Color(0xFF6366F1)
+val AccentSleepEnd = Color(0xFF8B5CF6)
+val AccentSleepContainer = Color(0xFF14152B)
+
+val AccentScreen = Color(0xFFF59E0B)
+val AccentScreenEnd = Color(0xFFFBBF24)
+val AccentScreenContainer = Color(0xFF241B0D)
+
+val AccentHealth = Color(0xFF10B981)
+val AccentHealthEnd = Color(0xFF34D399)
+val AccentHealthContainer = Color(0xFF0D231C)
+
+val AccentJournal = Color(0xFFC084FC)
+val AccentJournalContainer = Color(0xFF21152B)
+
+object LifeOsColors {
+    val Canvas = OledBlack
+    val SurfaceCard = OledSurface
+    val SurfaceElevated = OledSurfaceElevated
+    val TrackSurface = OledTrack
+    val HairlineBorder = OledBorder
+    val Divider = OledDivider
+    val TextPrimary = OledTextPrimary
+    val TextSecondary = OledTextMuted
+
+    val Indigo = AccentBrand
+    val Violet = AccentBrandEnd
+    val Amber = AccentScreen
+    val AmberLight = AccentScreenEnd
+    val Emerald = AccentHealth
+    val EmeraldLight = AccentHealthEnd
+    val JournalPurple = AccentJournal
+    val Coral = Color(0xFFFB7185)
+}
+
+// Semantic status tokens
+val SemanticSuccess = AccentHealth
+val SemanticSuccessContainer = AccentHealthContainer
+val SemanticError = Color(0xFFFB7185)
+val SemanticErrorContainer = Color(0xFF241116)
+val SemanticErrorBorder = Color(0xFF4D1F28)
+
+// Light palette (when Light theme is explicitly selected)
+val LightPrimary = Color(0xFF4F5FE8)
 val LightOnPrimary = Color(0xFFFFFFFF)
-val LightPrimaryContainer = Color(0xFFDEE0FF)
-val LightOnPrimaryContainer = Color(0xFF00105C)
+val LightPrimaryContainer = Color(0xFFE4E7FF)
+val LightOnPrimaryContainer = Color(0xFF10196B)
 
-val LightSecondary = Color(0xFF5B5D72)
+val LightSecondary = Color(0xFF565A70)
 val LightOnSecondary = Color(0xFFFFFFFF)
-val LightSecondaryContainer = Color(0xFFE0E1F9)
-val LightOnSecondaryContainer = Color(0xFF181A2C)
+val LightSecondaryContainer = Color(0xFFECEEF8)
+val LightOnSecondaryContainer = Color(0xFF161827)
 
-val LightTertiary = Color(0xFF77536D)
+val LightTertiary = Color(0xFF8B5CF6)
 val LightOnTertiary = Color(0xFFFFFFFF)
-val LightTertiaryContainer = Color(0xFFFFD7F1)
-val LightOnTertiaryContainer = Color(0xFF2D1228)
+val LightTertiaryContainer = Color(0xFFF3E8FF)
+val LightOnTertiaryContainer = Color(0xFF2E1065)
 
-val LightError = Color(0xFFBA1A1A)
+val LightError = Color(0xFFE11D48)
 val LightOnError = Color(0xFFFFFFFF)
-val LightErrorContainer = Color(0xFFFFDAD6)
-val LightOnErrorContainer = Color(0xFF410002)
+val LightErrorContainer = Color(0xFFFFE4E6)
+val LightOnErrorContainer = Color(0xFF881337)
 
-val LightBackground = Color(0xFFFAF8FF)
-val LightOnBackground = Color(0xFF1A1B21)
-val LightSurface = Color(0xFFFAF8FF)
-val LightOnSurface = Color(0xFF1A1B21)
-val LightSurfaceVariant = Color(0xFFE3E1EC)
-val LightOnSurfaceVariant = Color(0xFF46464F)
-val LightOutline = Color(0xFF767680)
-val LightOutlineVariant = Color(0xFFC7C5D0)
+val LightBackground = Color(0xFFFAFAFC)
+val LightOnBackground = Color(0xFF16161D)
+val LightSurface = Color(0xFFFAFAFC)
+val LightOnSurface = Color(0xFF16161D)
+val LightSurfaceVariant = Color(0xFFE6E6EE)
+val LightOnSurfaceVariant = Color(0xFF6B6B7A)
+val LightOutline = Color(0xFFA1A1B0)
+val LightOutlineVariant = Color(0xFFE2E2EA)
 
 val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
-val LightSurfaceContainerLow = Color(0xFFF4F3FA)
-val LightSurfaceContainer = Color(0xFFEEEDF4)
-val LightSurfaceContainerHigh = Color(0xFFE8E7EF)
-val LightSurfaceContainerHighest = Color(0xFFE3E1E9)
+val LightSurfaceContainerLow = Color(0xFFF4F4F8)
+val LightSurfaceContainer = Color(0xFFFFFFFF)
+val LightSurfaceContainerHigh = Color(0xFFF0F0F6)
+val LightSurfaceContainerHighest = Color(0xFFE6E6EE)
 
-// Dark tonal palette generated from #3F51B5
-val DarkPrimary = Color(0xFFBAC3FF)
-val DarkOnPrimary = Color(0xFF08218A)
-val DarkPrimaryContainer = Color(0xFF293CA0)
-val DarkOnPrimaryContainer = Color(0xFFDEE0FF)
+// Dark palette mapped to Minimalist Vivid OLED
+val DarkPrimary = AccentBrand
+val DarkOnPrimary = AccentBrandOnPrimary
+val DarkPrimaryContainer = AccentBrandContainer
+val DarkOnPrimaryContainer = AccentBrandOnContainer
 
-val DarkSecondary = Color(0xFFC3C5DD)
-val DarkOnSecondary = Color(0xFF2D2F42)
-val DarkSecondaryContainer = Color(0xFF434659)
-val DarkOnSecondaryContainer = Color(0xFFE0E1F9)
+val DarkSecondary = AccentSleep
+val DarkOnSecondary = AccentBrandOnPrimary
+val DarkSecondaryContainer = AccentSleepContainer
+val DarkOnSecondaryContainer = OledTextPrimary
 
-val DarkTertiary = Color(0xFFE6B9D7)
-val DarkOnTertiary = Color(0xFF45263D)
-val DarkTertiaryContainer = Color(0xFF5D3C55)
-val DarkOnTertiaryContainer = Color(0xFFFFD7F1)
+val DarkTertiary = AccentJournal
+val DarkOnTertiary = AccentBrandOnPrimary
+val DarkTertiaryContainer = AccentJournalContainer
+val DarkOnTertiaryContainer = OledTextPrimary
 
-val DarkError = Color(0xFFFFB4AB)
-val DarkOnError = Color(0xFF690005)
-val DarkErrorContainer = Color(0xFF93000A)
-val DarkOnErrorContainer = Color(0xFFFFDAD6)
+val DarkError = SemanticError
+val DarkOnError = OledBlack
+val DarkErrorContainer = SemanticErrorContainer
+val DarkOnErrorContainer = SemanticError
 
-val DarkBackground = Color(0xFF121318)
-val DarkOnBackground = Color(0xFFE3E1E9)
-val DarkSurface = Color(0xFF121318)
-val DarkOnSurface = Color(0xFFE3E1E9)
-val DarkSurfaceVariant = Color(0xFF46464F)
-val DarkOnSurfaceVariant = Color(0xFFC7C5D0)
-val DarkOutline = Color(0xFF90909A)
-val DarkOutlineVariant = Color(0xFF46464F)
+val DarkBackground = OledBlack
+val DarkOnBackground = OledTextPrimary
+val DarkSurface = OledBlack
+val DarkOnSurface = OledTextPrimary
+val DarkSurfaceVariant = OledSurfaceElevated
+val DarkOnSurfaceVariant = OledTextMuted
+val DarkOutline = OledOutline
+val DarkOutlineVariant = OledBorder
 
-val DarkSurfaceContainerLowest = Color(0xFF0D0E13)
-val DarkSurfaceContainerLow = Color(0xFF1A1B21)
-val DarkSurfaceContainer = Color(0xFF1E1F25)
-val DarkSurfaceContainerHigh = Color(0xFF292A2F)
-val DarkSurfaceContainerHighest = Color(0xFF34343A)
+val DarkSurfaceContainerLowest = OledBlack
+val DarkSurfaceContainerLow = OledSurface
+val DarkSurfaceContainer = OledSurface
+val DarkSurfaceContainerHigh = OledSurfaceElevated
+val DarkSurfaceContainerHighest = OledSurfacePressed
 
-// Pure black AMOLED overrides per docs/UI_REFERENCE.md
-val AmoledBlack = Color(0xFF000000)
+// Pure black AMOLED token retained for compatibility
+val AmoledBlack = OledBlack
 
-// Shimmer placeholder tokens per docs/UI_REFERENCE.md
-val ShimmerBase = Color(0x4D9E9E9E)
-val ShimmerHighlight = Color(0x99FFFFFF)
+// Shimmer placeholder tokens
+val ShimmerBase = Color(0xFF15151C)
+val ShimmerHighlight = Color(0xFF242430)

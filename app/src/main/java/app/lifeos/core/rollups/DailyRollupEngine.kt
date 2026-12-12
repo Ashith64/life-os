@@ -111,7 +111,8 @@ object DailyRollupEngine {
         val energies = mutableListOf<Int>()
         val stresses = mutableListOf<Int>()
         var checkInCount = 0
-        var stepCount = 0
+        var hardwareStepDeltaSum = 0
+        var healthConnectStepTotal: Int? = null
 
         for (event in events) {
             when (event.stream) {
@@ -129,10 +130,19 @@ object DailyRollupEngine {
                     val payload = runCatching {
                         json.decodeFromJsonElement<StepsPayload>(event.payload)
                     }.getOrNull() ?: continue
-                    stepCount += payload.deltaSteps.coerceAtLeast(0)
+                    if (event.source == SOURCE_HEALTH_CONNECT) {
+                        val total = payload.sensorTotal.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                        healthConnectStepTotal = maxOf(healthConnectStepTotal ?: 0, total)
+                    } else {
+                        hardwareStepDeltaSum += payload.deltaSteps.coerceAtLeast(0)
+                    }
                 }
             }
         }
+
+        // Health Connect provides the authoritative daily total from the system/Samsung Health;
+        // only fall back to hardware step deltas when no Health Connect sample exists for the day.
+        val stepCount = healthConnectStepTotal ?: hardwareStepDeltaSum
 
         // 5. Primary sleep night (nap == false)
         val primarySleep = sleepNights.firstOrNull { !it.nap }
@@ -164,4 +174,6 @@ object DailyRollupEngine {
             stepCount = stepCount
         )
     }
+
+    private const val SOURCE_HEALTH_CONNECT = "health_connect"
 }

@@ -239,14 +239,14 @@ fun SetupHealthScreen(
             }
         ),
         HealthCheckItem(
-            id = "sleep_notifications",
-            title = "Sleep Notifications",
+            id = "notifications",
+            title = "Backup & Alert Notifications",
             description = if (healthStatus.hasPostNotifications) {
-                "Allowed for morning Confirm/Edit prompts and midday reminders. Tap to review."
+                "Allowed for Drive sync status notifications. Tap to review."
             } else {
-                "Required for morning sleep Confirm/Edit notifications. Tap to grant."
+                "Optional: allows Google Drive backup status alerts. Tap to grant."
             },
-            statusLabel = if (healthStatus.hasPostNotifications) "GRANTED" else "ACTION NEEDED",
+            statusLabel = if (healthStatus.hasPostNotifications) "GRANTED" else "OPTIONAL",
             isReady = healthStatus.hasPostNotifications,
             isStub = false,
             onClick = {
@@ -261,7 +261,7 @@ fun SetupHealthScreen(
             id = "drive_backup",
             title = "Google Drive Backup",
             description = if (driveConnected) {
-                "Automatic Wi-Fi + charging backup to LifeLog is active. Tap to manage."
+                "Automatic Wi-Fi backup to LifeLog is active. Tap to manage."
             } else {
                 "Connect Google Drive (drive.file scope) for automatic LifeLog backup. Tap to set up."
             },

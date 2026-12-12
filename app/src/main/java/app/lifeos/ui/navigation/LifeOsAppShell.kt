@@ -4,46 +4,67 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.ImportExport
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,59 +75,45 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.lifeos.core.model.EventStreams
-import app.lifeos.core.prefs.ThemeMode
+import app.lifeos.core.motivation.MotivationEngine
 import app.lifeos.core.prefs.UserPreferences
 import app.lifeos.security.BiometricCapability
-import androidx.compose.material.icons.rounded.EnhancedEncryption
 import app.lifeos.ui.export.DataExportScreen
 import app.lifeos.ui.export.DataExportViewModel
-import app.lifeos.ui.security.EncryptionScreen
-import app.lifeos.ui.security.EncryptionViewModel
 import app.lifeos.ui.journal.JournalQuestionsScreen
 import app.lifeos.ui.journal.JournalQuestionsViewModel
 import app.lifeos.ui.journal.JournalScreen
 import app.lifeos.ui.journal.JournalViewModel
 import app.lifeos.ui.screen.ScreenTimeScreen
 import app.lifeos.ui.screen.ScreenTimeViewModel
+import app.lifeos.ui.security.EncryptionScreen
+import app.lifeos.ui.security.EncryptionViewModel
 import app.lifeos.ui.settings.DiagnosticsScreen
 import app.lifeos.ui.settings.DiagnosticsViewModel
 import app.lifeos.ui.settings.SetupHealthScreen
-import app.lifeos.ui.settings.UsageDebugScreen
-import app.lifeos.ui.settings.UsageDebugViewModel
 import app.lifeos.ui.sleep.SleepScreen
 import app.lifeos.ui.sleep.SleepViewModel
 import app.lifeos.ui.sync.DriveBackupScreen
 import app.lifeos.ui.sync.DriveBackupViewModel
 import app.lifeos.ui.tasks.TaskTemplatesScreen
 import app.lifeos.ui.tasks.TaskTemplatesViewModel
+import app.lifeos.ui.theme.LifeOsColors
 import app.lifeos.ui.theme.LifeOsDimens
-import app.lifeos.ui.theme.LifeOsGroupedShapes
+import app.lifeos.ui.theme.pressScaleClickable
 import app.lifeos.ui.today.TodayScreen
 import app.lifeos.ui.today.TodayViewModel
 import app.lifeos.ui.trends.WeeklyTrendsScreen
 import app.lifeos.ui.trends.WeeklyTrendsViewModel
 
-private data class TimePreset(
-    val hour: Int,
-    val minute: Int,
-    val label: String
-)
-
 @Composable
 fun LifeOsAppShell(
     userPreferences: UserPreferences,
     biometricCapability: BiometricCapability,
-    onSelectDayCutoffHour: (Int) -> Unit,
-    onSelectThemeMode: (ThemeMode) -> Unit,
-    onToggleAmoledDark: (Boolean) -> Unit,
-    onSelectSleepMorningTime: (Int, Int) -> Unit,
-    onSelectSleepMiddayTime: (Int, Int) -> Unit,
+    onToggleAppLock: (Boolean) -> Unit,
+    onUpdateProfile: (String, Set<String>) -> Unit,
     onToggleStream: (String, Boolean) -> Unit = { _, _ -> },
-    pendingEditSleepDate: String?,
-    onConsumeEditSleepDate: () -> Unit,
     pendingOpenDriveBackup: Boolean = false,
     onConsumeOpenDriveBackup: () -> Unit = {},
-    onLockNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navController = rememberNavController()
@@ -114,18 +121,6 @@ fun LifeOsAppShell(
     val currentDestination = navBackStackEntry?.destination
     val isTopLevel = TopLevelTab.entries.any { tab ->
         currentDestination?.hierarchy?.any { it.route == tab.route } == true
-    }
-
-    LaunchedEffect(pendingEditSleepDate) {
-        if (!pendingEditSleepDate.isNullOrBlank()) {
-            navController.navigate(TopLevelTab.SLEEP.route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
-        }
     }
 
     LaunchedEffect(pendingOpenDriveBackup) {
@@ -139,36 +134,56 @@ fun LifeOsAppShell(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = LifeOsColors.Canvas,
         bottomBar = {
             if (isTopLevel) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.defaultMinSize(minHeight = LifeOsDimens.BottomNavHeight)
-                ) {
-                    TopLevelTab.entries.forEach { tab ->
-                        val selected = currentDestination?.hierarchy?.any {
-                            it.route == tab.route
-                        } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label
-                                )
-                            },
-                            label = { Text(tab.label) }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = LifeOsColors.HairlineBorder
+                    )
+                    NavigationBar(
+                        containerColor = Color(0xFF07070B),
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.defaultMinSize(minHeight = LifeOsDimens.BottomNavHeight)
+                    ) {
+                        val navItemColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = LifeOsColors.Indigo,
+                            selectedTextColor = LifeOsColors.TextPrimary,
+                            indicatorColor = LifeOsColors.Indigo.copy(alpha = 0.16f),
+                            unselectedIconColor = LifeOsColors.TextSecondary,
+                            unselectedTextColor = LifeOsColors.TextSecondary
                         )
+                        TopLevelTab.entries.forEach { tab ->
+                            val selected = currentDestination?.hierarchy?.any {
+                                it.route == tab.route
+                            } == true
+                            NavigationBarItem(
+                                selected = selected,
+                                colors = navItemColors,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -178,16 +193,16 @@ fun LifeOsAppShell(
             navController = navController,
             startDestination = TopLevelTab.TODAY.route,
             enterTransition = {
-                fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
+                fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
             },
             exitTransition = {
-                fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
             },
             popEnterTransition = {
-                fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
+                fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
             },
             popExitTransition = {
-                fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
             },
             modifier = Modifier
                 .fillMaxSize()
@@ -198,6 +213,8 @@ fun LifeOsAppShell(
                 val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
                 TodayScreen(
                     uiState = todayState,
+                    userName = userPreferences.userName,
+                    motivationTags = userPreferences.motivationTags,
                     onToggleTask = todayViewModel::toggleTask,
                     onAddExtraTask = todayViewModel::addExtraTask,
                     onDeleteExtraTask = todayViewModel::deleteExtraTask,
@@ -227,19 +244,11 @@ fun LifeOsAppShell(
             composable(TopLevelTab.SLEEP.route) {
                 val sleepViewModel: SleepViewModel = hiltViewModel()
                 val sleepState by sleepViewModel.uiState.collectAsStateWithLifecycle()
-
-                LaunchedEffect(pendingEditSleepDate) {
-                    if (!pendingEditSleepDate.isNullOrBlank()) {
-                        sleepViewModel.openEditorForDate(pendingEditSleepDate)
-                        onConsumeEditSleepDate()
-                    }
-                }
-
                 SleepScreen(
                     uiState = sleepState,
                     onSelectDate = sleepViewModel::selectDate,
                     onRefreshToday = sleepViewModel::refreshTodaySleep,
-                    onConfirmNight = sleepViewModel::confirmNight,
+                    onConfirmNight = { night -> sleepViewModel.confirmNight(night.id) },
                     onOpenEditor = sleepViewModel::openEditor,
                     onOpenEditorForDate = sleepViewModel::openEditorForDate,
                     onDismissEditor = sleepViewModel::dismissEditor,
@@ -278,11 +287,8 @@ fun LifeOsAppShell(
             composable(TopLevelTab.MORE.route) {
                 MoreTabScreen(
                     preferences = userPreferences,
-                    onSelectDayCutoffHour = onSelectDayCutoffHour,
-                    onSelectThemeMode = onSelectThemeMode,
-                    onToggleAmoledDark = onToggleAmoledDark,
-                    onSelectSleepMorningTime = onSelectSleepMorningTime,
-                    onSelectSleepMiddayTime = onSelectSleepMiddayTime,
+                    onToggleAppLock = onToggleAppLock,
+                    onUpdateProfile = onUpdateProfile,
                     onToggleStream = onToggleStream,
                     onOpenTaskTemplates = { navController.navigate(NestedRoutes.TASK_TEMPLATES) },
                     onOpenJournalQuestions = { navController.navigate(NestedRoutes.JOURNAL_QUESTIONS) },
@@ -290,8 +296,7 @@ fun LifeOsAppShell(
                     onOpenDataExport = { navController.navigate(NestedRoutes.DATA_EXPORT) },
                     onOpenEncryption = { navController.navigate(NestedRoutes.ENCRYPTION) },
                     onOpenSetupHealth = { navController.navigate(NestedRoutes.SETUP_HEALTH) },
-                    onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) },
-                    onLockNow = onLockNow
+                    onOpenDiagnostics = { navController.navigate(NestedRoutes.DIAGNOSTICS) }
                 )
             }
             composable(NestedRoutes.TASK_TEMPLATES) {
@@ -369,16 +374,6 @@ fun LifeOsAppShell(
                 val diagnosticsState by diagnosticsViewModel.uiState.collectAsStateWithLifecycle()
                 DiagnosticsScreen(
                     uiState = diagnosticsState,
-                    onOpenUsageDebug = { navController.navigate(NestedRoutes.USAGE_DEBUG) },
-                    onBack = { navController.popBackStack() }
-                )
-            }
-            composable(NestedRoutes.USAGE_DEBUG) {
-                val debugViewModel: UsageDebugViewModel = hiltViewModel()
-                val debugState by debugViewModel.uiState.collectAsStateWithLifecycle()
-                UsageDebugScreen(
-                    uiState = debugState,
-                    onRunCatchUpNow = debugViewModel::runCatchUpAndRebuildNow,
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -412,68 +407,12 @@ fun LifeOsAppShell(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TabPlaceholderScreen(
-    title: String,
-    subtitle: String
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
-        )
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                horizontal = LifeOsDimens.ScreenHorizontalPadding,
-                vertical = 8.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
-        ) {
-            item(key = "placeholder_card") {
-                Surface(
-                    shape = LifeOsGroupedShapes.SingleItem,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(LifeOsDimens.GlanceCardPadding),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "$title — Coming in later phases",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MoreTabScreen(
     preferences: UserPreferences,
-    onSelectDayCutoffHour: (Int) -> Unit,
-    onSelectThemeMode: (ThemeMode) -> Unit,
-    onToggleAmoledDark: (Boolean) -> Unit,
-    onSelectSleepMorningTime: (Int, Int) -> Unit,
-    onSelectSleepMiddayTime: (Int, Int) -> Unit,
+    onToggleAppLock: (Boolean) -> Unit,
+    onUpdateProfile: (String, Set<String>) -> Unit,
     onToggleStream: (String, Boolean) -> Unit,
     onOpenTaskTemplates: () -> Unit,
     onOpenJournalQuestions: () -> Unit,
@@ -481,330 +420,275 @@ private fun MoreTabScreen(
     onOpenDataExport: () -> Unit,
     onOpenEncryption: () -> Unit = {},
     onOpenSetupHealth: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    onLockNow: () -> Unit
+    onOpenDiagnostics: () -> Unit
 ) {
-    val cutoffPresets = listOf(0, 1, 2, 3, 4, 5, 6)
-    val morningPresets = listOf(
-        TimePreset(7, 0, "07:00"),
-        TimePreset(8, 0, "08:00"),
-        TimePreset(9, 0, "09:00")
-    )
-    val middayPresets = listOf(
-        TimePreset(12, 0, "12:00"),
-        TimePreset(12, 30, "12:30"),
-        TimePreset(13, 30, "13:30")
-    )
+    var showProfileSheet by rememberSaveable { mutableStateOf(false) }
 
     val driveSubtitle = when {
         !preferences.lastDriveSyncError.isNullOrBlank() -> "Needs attention: ${preferences.lastDriveSyncError}"
-        preferences.driveConnected -> "Connected to LifeLog folder (automatic Wi-Fi + charging backup)"
+        preferences.driveConnected -> "Connected to LifeLog (automatic Wi-Fi backup)"
         else -> "Back up and restore your LifeLog folder on Google Drive"
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = "More",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
-        )
+    val profileSubtitle = remember(preferences.userName, preferences.motivationTags) {
+        val namePart = preferences.userName.trim().ifEmpty { "Tap to set your name" }
+        val tagCount = preferences.motivationTags.size
+        "$namePart • $tagCount focus ${if (tagCount == 1) "tag" else "tags"}"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LifeOsColors.Canvas)
+    ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                horizontal = LifeOsDimens.ScreenHorizontalPadding,
-                vertical = 8.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(LifeOsDimens.GroupedCardGap)
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item(key = "section_planning") {
+            item(key = "more_header") {
                 Text(
-                    text = "PLANNING",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp, start = 4.dp)
+                    text = "Settings & Workspace",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = LifeOsColors.TextPrimary,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
+
+            item(key = "section_planning") {
+                ObsidianSectionHeader("PERSONAL & PLANNING")
+            }
+            item(key = "tile_profile") {
+                ObsidianActionTile(
+                    icon = Icons.Rounded.PersonOutline,
+                    accent = LifeOsColors.Violet,
+                    title = "Focus Profile & Motivation Tags",
+                    subtitle = profileSubtitle,
+                    onClick = { showProfileSheet = true }
                 )
             }
             item(key = "tile_task_templates") {
-                GroupedActionTile(
+                ObsidianActionTile(
                     icon = Icons.Rounded.Checklist,
+                    accent = LifeOsColors.Emerald,
                     title = "Task Templates",
-                    subtitle = "Manage recurring daily and weekday default tasks",
-                    shape = LifeOsGroupedShapes.VerticalTop,
+                    subtitle = "Manage recurring daily and weekday focus tasks",
                     onClick = onOpenTaskTemplates
                 )
             }
             item(key = "tile_journal_questions") {
-                GroupedActionTile(
+                ObsidianActionTile(
                     icon = Icons.Rounded.EditNote,
+                    accent = LifeOsColors.JournalPurple,
                     title = "Journal Questions",
                     subtitle = "Customize your daily reflection prompts",
-                    shape = LifeOsGroupedShapes.VerticalBottom,
                     onClick = onOpenJournalQuestions
                 )
             }
 
-            item(key = "section_preferences") {
-                Text(
-                    text = "PREFERENCES",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp, start = 4.dp)
-                )
-            }
-
-            item(key = "pref_sleep_prompts") {
-                Surface(
-                    shape = LifeOsGroupedShapes.VerticalTop,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
-                            vertical = LifeOsDimens.ListTileVerticalPadding
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Sleep Prompt (${preferences.formattedSleepMorningTime}) & Reminder (${preferences.formattedSleepMiddayTime})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            morningPresets.forEach { preset ->
-                                val selected = preferences.sleepMorningHour == preset.hour &&
-                                    preferences.sleepMorningMinute == preset.minute
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onSelectSleepMorningTime(preset.hour, preset.minute) },
-                                    label = { Text(preset.label) }
-                                )
-                            }
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            middayPresets.forEach { preset ->
-                                val selected = preferences.sleepMiddayHour == preset.hour &&
-                                    preferences.sleepMiddayMinute == preset.minute
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onSelectSleepMiddayTime(preset.hour, preset.minute) },
-                                    label = { Text(preset.label) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item(key = "pref_theme_mode") {
-                Surface(
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(
-                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
-                            vertical = LifeOsDimens.ListTileVerticalPadding
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Theme",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ThemeMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = preferences.themeMode == mode,
-                                    onClick = { onSelectThemeMode(mode) },
-                                    label = { Text(mode.label) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item(key = "pref_amoled") {
-                Surface(
-                    shape = LifeOsGroupedShapes.VerticalBottom,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(
-                            horizontal = LifeOsDimens.ListTileHorizontalPadding,
-                            vertical = LifeOsDimens.ListTileVerticalPadding
-                        ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "AMOLED Pure Black",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Use #000000 surface in Dark theme",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = preferences.amoledDark,
-                            onCheckedChange = onToggleAmoledDark
-                        )
-                    }
-                }
-            }
-
             item(key = "section_data_streams") {
-                Text(
-                    text = "DATA STREAMS",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp, start = 4.dp)
-                )
+                ObsidianSectionHeader("SIGNAL STREAMS")
             }
             item(key = "stream_screen") {
-                StreamToggleTile(
-                    title = "Screen events",
-                    subtitle = "Screen on/off intervals and device unlock counts",
-                    checked = preferences.screenEnabled,
-                    shape = LifeOsGroupedShapes.VerticalTop,
-                    onCheckedChange = { onToggleStream(EventStreams.SCREEN, it) }
-                )
-            }
-            item(key = "stream_app_session") {
-                StreamToggleTile(
-                    title = "App sessions",
-                    subtitle = "Foreground app usage durations and session counts",
-                    checked = preferences.appSessionEnabled,
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
-                    onCheckedChange = { onToggleStream(EventStreams.APP_SESSION, it) }
+                ObsidianToggleTile(
+                    title = "Screen & App Sessions",
+                    subtitle = "Screen intervals and foreground app usage",
+                    checked = preferences.screenEnabled && preferences.appSessionEnabled,
+                    onCheckedChange = { enabled ->
+                        onToggleStream(EventStreams.SCREEN, enabled)
+                        onToggleStream(EventStreams.APP_SESSION, enabled)
+                    }
                 )
             }
             item(key = "stream_sleep") {
-                StreamToggleTile(
-                    title = "Sleep",
-                    subtitle = "Passive Google Sleep API ingestion and morning prompts",
+                ObsidianToggleTile(
+                    title = "Sleep Detection",
+                    subtitle = "Health Connect & passive Sleep API ingestion",
                     checked = preferences.sleepEnabled,
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
                     onCheckedChange = { onToggleStream(EventStreams.SLEEP_API, it) }
                 )
             }
             item(key = "stream_steps") {
-                StreamToggleTile(
-                    title = "Daily steps",
-                    subtitle = "Hardware step counter deltas synced periodically",
+                ObsidianToggleTile(
+                    title = "Daily Steps",
+                    subtitle = "Health Connect authoritative step sync",
                     checked = preferences.stepsEnabled,
-                    shape = LifeOsGroupedShapes.VerticalBottom,
                     onCheckedChange = { onToggleStream(EventStreams.STEPS, it) }
                 )
             }
 
             item(key = "section_system") {
-                Text(
-                    text = "SYSTEM & PRIVACY",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp, start = 4.dp)
-                )
+                ObsidianSectionHeader("BACKUP & PRIVACY")
             }
             item(key = "tile_drive_backup") {
-                GroupedActionTile(
+                ObsidianActionTile(
                     icon = Icons.Rounded.CloudUpload,
+                    accent = LifeOsColors.Indigo,
                     title = "Drive Backup",
                     subtitle = driveSubtitle,
-                    shape = LifeOsGroupedShapes.VerticalTop,
                     onClick = onOpenDriveBackup
                 )
             }
             item(key = "tile_data_export") {
-                GroupedActionTile(
+                ObsidianActionTile(
                     icon = Icons.Rounded.ImportExport,
+                    accent = LifeOsColors.Amber,
                     title = "Data & Export",
-                    subtitle = "Export ZIP/CSV/JSONL archives or restore from backup",
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    subtitle = "Export ZIP/CSV/JSONL archives or restore",
                     onClick = onOpenDataExport
                 )
             }
             item(key = "tile_encryption") {
-                GroupedActionTile(
+                ObsidianActionTile(
                     icon = Icons.Rounded.EnhancedEncryption,
+                    accent = LifeOsColors.Emerald,
                     title = "Encryption & Recovery",
-                    subtitle = "Tink keyset encryption, 24-word phrase, and rollback",
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    subtitle = "Tink AES-256 encryption & 24-word recovery phrase",
                     onClick = onOpenEncryption
                 )
             }
+            item(key = "toggle_app_lock") {
+                ObsidianToggleTile(
+                    title = "Biometric App Lock",
+                    subtitle = "Require fingerprint/PIN each time you open Life OS",
+                    checked = preferences.appLockEnabled,
+                    onCheckedChange = onToggleAppLock
+                )
+            }
             item(key = "tile_setup_health") {
-                GroupedActionTile(
+                ObsidianActionTile(
                     icon = Icons.Rounded.HealthAndSafety,
-                    title = "Setup Health Check",
-                    subtitle = "Permissions, battery optimization, and lock readiness",
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    accent = LifeOsColors.Emerald,
+                    title = "Permissions & Setup Check",
+                    subtitle = "Health Connect, Usage Access & battery unrestricted",
                     onClick = onOpenSetupHealth
                 )
             }
             item(key = "tile_diagnostics") {
-                GroupedActionTile(
+                ObsidianActionTile(
                     icon = Icons.Rounded.QueryStats,
+                    accent = LifeOsColors.TextSecondary,
                     title = "Diagnostics",
-                    subtitle = "Database schema version and local table counts",
-                    shape = LifeOsGroupedShapes.VerticalMiddle,
+                    subtitle = "Room schema version and local table counts",
                     onClick = onOpenDiagnostics
                 )
             }
-            item(key = "tile_lock_now") {
-                GroupedActionTile(
-                    icon = Icons.Rounded.Lock,
-                    title = "Lock Now",
-                    subtitle = "Lock Life OS immediately with biometric / PIN",
-                    shape = LifeOsGroupedShapes.VerticalBottom,
-                    onClick = onLockNow
+
+            item(key = "more_bottom_spacer") {
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+    }
+
+    if (showProfileSheet) {
+        var draftName by remember(preferences.userName) { mutableStateOf(preferences.userName) }
+        var draftTags by remember(preferences.motivationTags) {
+            mutableStateOf(preferences.motivationTags)
+        }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showProfileSheet = false },
+            sheetState = sheetState,
+            containerColor = LifeOsColors.SurfaceCard,
+            contentColor = LifeOsColors.TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Focus Profile",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = LifeOsColors.TextPrimary
                 )
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { if (it.length <= 28) draftName = it },
+                    label = { Text("First name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LifeOsColors.Indigo,
+                        unfocusedBorderColor = LifeOsColors.HairlineBorder,
+                        focusedTextColor = LifeOsColors.TextPrimary,
+                        unfocusedTextColor = LifeOsColors.TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MotivationEngine.AVAILABLE_TAGS.forEach { option ->
+                        val selected = option.id in draftTags
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                draftTags = if (selected) {
+                                    draftTags - option.id
+                                } else {
+                                    (draftTags + option.id).take(3).toSet()
+                                }
+                            },
+                            label = { Text(option.label) }
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        onUpdateProfile(draftName, draftTags)
+                        showProfileSheet = false
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LifeOsColors.Indigo,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text("Save Profile")
+                }
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
 }
 
 @Composable
-private fun StreamToggleTile(
+private fun ObsidianSectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = LifeOsColors.TextSecondary,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
+    )
+}
+
+@Composable
+private fun ObsidianToggleTile(
     title: String,
     subtitle: String,
     checked: Boolean,
-    shape: Shape,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(18.dp),
+        color = LifeOsColors.SurfaceCard,
+        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(
-                horizontal = LifeOsDimens.ListTileHorizontalPadding,
-                vertical = LifeOsDimens.ListTileVerticalPadding
-            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -816,13 +700,14 @@ private fun StreamToggleTile(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = LifeOsColors.TextPrimary
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LifeOsColors.TextSecondary
                 )
             }
             Switch(
@@ -834,52 +719,62 @@ private fun StreamToggleTile(
 }
 
 @Composable
-private fun GroupedActionTile(
+private fun ObsidianActionTile(
     icon: ImageVector,
+    accent: Color,
     title: String,
     subtitle: String,
-    shape: Shape,
     onClick: () -> Unit
 ) {
     Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(18.dp),
+        color = LifeOsColors.SurfaceCard,
+        border = BorderStroke(1.dp, LifeOsColors.HairlineBorder),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(
-                horizontal = LifeOsDimens.ListTileHorizontalPadding,
-                vertical = LifeOsDimens.ListTileVerticalPadding
-            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = LifeOsColors.TextPrimary
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LifeOsColors.TextSecondary
                 )
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = LifeOsColors.TextSecondary
             )
         }
     }
