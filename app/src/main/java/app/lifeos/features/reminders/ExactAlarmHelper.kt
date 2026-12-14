@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -23,7 +22,7 @@ object ExactAlarmHelper {
         now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault())
     ): Long {
         val zone = now.zone
-        var target = LocalDate.now(zone)
+        var target = now.toLocalDate()
             .atTime(hour24.coerceIn(0, 23), minute.coerceIn(0, 59))
             .atZone(zone)
         if (forceNextDay || !target.isAfter(now)) {

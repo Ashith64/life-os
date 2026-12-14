@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=69.0.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lifeos-recovery"
+version = "0.1.0a1"
+description = "Standalone offline disaster-recovery CLI for Life OS Tink StreamingAead encrypted backups."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Ashith Naren Makanahalli", email = "ashithnaren9@gmail.com" }
+]
+keywords = ["android", "lifelogging", "tink", "encryption", "bip39", "disaster-recovery", "privacy"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Security :: Cryptography",
+  "Topic :: System :: Archiving :: Backup",
+]
+dependencies = [
+  "tink>=1.10.0",
+  "cryptography>=42.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Ashith64/life-os"
+Repository = "https://github.com/Ashith64/life-os"
+Issues = "https://github.com/Ashith64/life-os/issues"
+Documentation = "https://github.com/Ashith64/life-os/blob/ui-v2/tools/recovery/README.md"
+
+[project.scripts]
+lifeos-decrypt = "decrypt_lifelog:main"
+
+[tool.setuptools]
+py-modules = ["decrypt_lifelog"]

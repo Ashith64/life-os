@@ -1,0 +1,120 @@
+name: Codex PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: ["ui-v2", "main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codex-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  codex:
+    name: Read-Only Codex Diff Review
+    # Skip draft PRs and untrusted fork PRs so secrets are never exposed to forks
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      skipped: ${{ steps.secret-check.outputs.missing }}
+      review_ran: ${{ steps.run-codex.outcome == 'success' }}
+    steps:
+      - name: Check if OPENAI_API_KEY is configured
+        id: secret-check
+        env:
+          HAS_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+            echo "OPENAI_API_KEY is not configured yet; skipping Codex review gracefully."
+          else
+            echo "missing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.secret-check.outputs.missing == 'false'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build review prompt safely
+        if: steps.secret-check.outputs.missing == 'false'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cat <<'EOF' > /tmp/codex_prompt.txt
+          Review ONLY the git diff for this pull request using the invariants in .github/codex/review-guidelines.md and AGENTS.md.
+          Do not modify repository files or suggest auto-merging.
+          Provide a concise, high-signal Markdown review covering:
+          1. Critical bugs, privacy leaks, or cryptographic/migration regressions (with exact file:line references)
+          2. Missing edge-case unit tests
+          3. A brief summary verdict for the human maintainer.
+          If no issues are found, state that concisely.
+          EOF
+          {
+            echo ""
+            echo "PR Number: #${PR_NUMBER}"
+            echo "PR Title: ${PR_TITLE}"
+            echo "Diff Range: ${BASE_SHA}...${HEAD_SHA}"
+            echo "Run: git diff ${BASE_SHA}...${HEAD_SHA}"
+          } >> /tmp/codex_prompt.txt
+
+      - name: Run OpenAI Codex Review
+        id: run-codex
+        if: steps.secret-check.outputs.missing == 'false'
+        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt-file: /tmp/codex_prompt.txt
+          output-file: /tmp/codex_review.md
+          sandbox: read-only
+          safety-strategy: drop-sudo
+
+      - name: Upload review artifact
+        if: steps.secret-check.outputs.missing == 'false' && steps.run-codex.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: codex-pr-review
+          path: /tmp/codex_review.md
+          retention-days: 7
+
+  post_feedback:
+    name: Post Advisory Review Comment
+    needs: codex
+    if: needs.codex.outputs.skipped == 'false' && needs.codex.outputs.review_ran == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Download review artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: codex-pr-review
+          path: /tmp
+
+      - name: Post advisory comment on PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "### Codex Advisory Review (Human Merge Required)"
+            echo ""
+            cat /tmp/codex_review.md
+          } > /tmp/pr_comment.md
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file /tmp/pr_comment.md
