@@ -1,0 +1,8 @@
+# Default code owner for Life OS
+* @Ashith64
+
+# Explicit ownership for security-sensitive cryptographic, sync, and CI paths
+/app/src/main/java/app/lifeos/security/ @Ashith64
+/app/src/main/java/app/lifeos/sync/ @Ashith64
+/tools/recovery/ @Ashith64
+/.github/ @Ashith64

@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    name: Verify, Build & Publish Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify Python recovery CLI tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tools/recovery/requirements.txt build
+          python -m unittest discover -s tools/recovery -p "test_*.py" -v
+
+      - name: Verify Android lint, unit tests, and build APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew lintDebug testDebugUnitTest assembleDebug --stacktrace
+
+      - name: Build Python recovery distribution packages
+        run: python -m build tools/recovery --outdir dist/recovery
+
+      - name: Stage release artifacts and generate SHA256SUMS
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          mkdir -p release-artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk "release-artifacts/life-os-${TAG_NAME}-debug.apk"
+          cp dist/recovery/*.whl release-artifacts/
+          cp dist/recovery/*.tar.gz release-artifacts/
+          (cd release-artifacts && sha256sum * > SHA256SUMS.txt)
+          cat release-artifacts/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG_NAME" release-artifacts/* \
+            --title "Life OS $TAG_NAME" \
+            --generate-notes

@@ -1,0 +1,42 @@
+name: Feature Request
+description: Propose a new feature or improvement aligned with Life OS privacy and local-first principles.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Life OS is strictly **local-first, privacy-first, and zero-telemetry** (no network calls outside user-authorized `drive.file` sync). Please keep these invariants in mind when proposing features.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What user problem or workflow gap does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the behavior, UI flow, or CLI interface you envision.
+    validations:
+      required: true
+
+  - type: textarea
+    id: invariants
+    attributes:
+      label: Privacy, Schema & Performance Impact
+      description: Does this require new Android permissions, Room schema migrations, or changes to exported day files?
+      placeholder: "e.g., No new permissions; adds one column to tasks table with Room migration."
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any alternative approaches or workarounds you considered.
+    validations:
+      required: false

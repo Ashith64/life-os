@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Disclosure)
+    url: https://github.com/Ashith64/life-os/security/advisories/new
+    about: Privately report security or cryptographic vulnerabilities in Life OS.
+  - name: Questions & General Discussion
+    url: https://github.com/Ashith64/life-os/discussions
+    about: Ask questions, share workflows, or discuss architecture ideas.
