@@ -66,10 +66,9 @@ Codex is integrated strictly under human review (`.github/workflows/codex-review
    git push -u origin chore/oss-hardening
    ```
    Then open and merge the PR into `ui-v2` so `.github/workflows/*` run on the default branch.
-2. **Enable GitHub Repository Security Settings:**
+2. **Enable Branch Protection on `ui-v2` (after merging the PR):**
    - **Settings -> Branches -> Add branch protection rule** for `ui-v2`: require status checks (`Android Lint, Unit Tests & Debug Build`, `Python Disaster Recovery CLI Tests`), disallow force pushes and branch deletion.
-   - **Settings -> Code security** -> Enable Dependabot alerts, Dependabot security updates, and Private Vulnerability Reporting.
-   - **Settings -> General** -> Enable GitHub Discussions.
+   - *(Already enabled via GitHub API: GitHub Discussions, Dependabot vulnerability alerts, Dependabot automated security updates, and Private Vulnerability Reporting; all GitHub Actions in `.github/workflows/` are already pinned to verified commit SHAs.)*
 3. **Publish First Release & Python CLI:**
    ```bash
    git tag -a v0.1.0-alpha01 -m "Life OS v0.1.0-alpha01"

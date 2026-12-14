@@ -41,7 +41,7 @@ jobs:
 
       - name: Checkout repository
         if: steps.secret-check.outputs.missing == 'false'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -74,7 +74,7 @@ jobs:
       - name: Run OpenAI Codex Review
         id: run-codex
         if: steps.secret-check.outputs.missing == 'false'
-        uses: openai/codex-action@v1
+        uses: openai/codex-action@7c536bb5d85a1862fb9196883f1e73ac7f857114 # v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           prompt-file: /tmp/codex_prompt.txt
@@ -84,7 +84,7 @@ jobs:
 
       - name: Upload review artifact
         if: steps.secret-check.outputs.missing == 'false' && steps.run-codex.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: codex-pr-review
           path: /tmp/codex_review.md
@@ -101,7 +101,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Download review artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: codex-pr-review
           path: /tmp
